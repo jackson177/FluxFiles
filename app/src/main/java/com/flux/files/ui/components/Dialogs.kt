@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
@@ -95,6 +96,7 @@ fun FileActionsSheet(
     onMove: () -> Unit,
     onCompress: () -> Unit = {},
     onExtract: () -> Unit = {},
+    onAskAi: (() -> Unit)? = null,
     onChmod: () -> Unit = {},
     onCopyPath: () -> Unit,
     onInfo: () -> Unit,
@@ -130,6 +132,7 @@ fun FileActionsSheet(
             if (!item.isDirectory && !isRootMode) SheetRow(Icons.Rounded.Share, "Share") { onDismiss(); onShare() }
             if (!isRootMode && item.extension == "zip") SheetRow(Icons.Rounded.Unarchive, "Extract archive") { onDismiss(); onExtract() }
             if (!isRootMode) SheetRow(Icons.Rounded.Archive, "Compress to ZIP") { onDismiss(); onCompress() }
+            if (onAskAi != null) SheetRow(Icons.Rounded.AutoAwesome, "Summarize with Flux AI", Pri) { onDismiss(); onAskAi() }
             SheetRow(if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline, if (isStarred) "Remove from Starred" else "Add to Starred") { onDismiss(); onStar() }
             SheetRow(Icons.Rounded.DriveFileRenameOutline, "Rename") { onDismiss(); onRename() }
             SheetRow(Icons.Rounded.ContentCopy, "Copy") { onDismiss(); onCopy() }
@@ -204,6 +207,12 @@ fun FileInfoDialog(item: FileItem, onDismiss: () -> Unit) {
     val dateStr = remember(item.lastModified) {
         SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()).format(Date(item.lastModified))
     }
+    var hash by remember(item.path) { mutableStateOf<String?>(null) }
+    LaunchedEffect(item.path) {
+        if (!item.isDirectory) {
+            hash = withContext(Dispatchers.IO) { FileRepo.sha256Quick(item.file)?.take(24) }
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Surf,
@@ -212,8 +221,9 @@ fun FileInfoDialog(item: FileItem, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoLine("Name", item.name)
                 InfoLine("Type", if (item.isDirectory) "Folder" else item.extension.uppercase(Locale.ROOT).ifEmpty { "File" })
-                InfoLine("Size", if (item.isDirectory) "${item.childCount} items" else "${FileRepo.formatSize(item.size)} (${item.size} bytes)")
+                InfoLine("Size", if (item.isDirectory) (if (item.childCount >= 0) "${item.childCount} items" else "Folder") else "${FileRepo.formatSize(item.size)} (${item.size} bytes)")
                 InfoLine("Modified", dateStr)
+                if (hash != null) InfoLine("SHA-256 (prefix)", "$hash…")
                 InfoLine("Location", item.path)
             }
         },
@@ -314,6 +324,8 @@ fun SettingsSheet(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var initials by remember { mutableStateOf(FileRepo.profileInitials) }
+    var aiKey by remember { mutableStateOf(FileRepo.aiApiKey) }
+    var aiModel by remember { mutableStateOf(FileRepo.aiModel) }
     var rootChecking by remember { mutableStateOf(false) }
     var profileBmp by remember(FileRepo.profilePhotoVersion) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(FileRepo.profilePhotoVersion) {
@@ -504,6 +516,29 @@ fun SettingsSheet(
                     FileRepo.savePrefs()
                 },
                 label = { Text("Profile initials", fontFamily = Figtree) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            FluxText("Flux AI (Gemini)", size = 14, color = Pri, weight = FontWeight.Bold)
+            OutlinedTextField(
+                value = aiKey,
+                onValueChange = {
+                    aiKey = it
+                    FileRepo.aiApiKey = it.trim()
+                    FileRepo.savePrefs()
+                },
+                label = { Text("Gemini API key (stored locally)", fontFamily = Figtree) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = aiModel,
+                onValueChange = {
+                    aiModel = it
+                    FileRepo.aiModel = it.trim().ifEmpty { com.flux.files.data.AiHelper.DEFAULT_MODEL }
+                    FileRepo.savePrefs()
+                },
+                label = { Text("Model", fontFamily = Figtree) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )

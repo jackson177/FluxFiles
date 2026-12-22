@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.flux.files.data.AiHelper
 import com.flux.files.data.FileItem
 import com.flux.files.data.FileRepo
 import com.flux.files.data.RootOps
@@ -43,11 +44,13 @@ import com.flux.files.ui.components.ExpandableFab
 import com.flux.files.ui.components.FileActionsSheet
 import com.flux.files.ui.components.FileInfoDialog
 import com.flux.files.ui.components.FilterSortSheet
+import com.flux.files.ui.components.FluxAiSheet
 import com.flux.files.ui.components.FluxNavBar
 import com.flux.files.ui.components.SettingsSheet
 import com.flux.files.ui.components.TextInputDialog
 import com.flux.files.ui.screens.BinScreen
 import com.flux.files.ui.screens.BrowseScreen
+import com.flux.files.ui.screens.CategoryFilesScreen
 import com.flux.files.ui.screens.HomeScreen
 import com.flux.files.ui.screens.NativeFileViewer
 import com.flux.files.ui.screens.StarredScreen
@@ -97,6 +100,8 @@ private fun FluxFilesRoot(resumeTick: Int) {
     var showNewFile by remember { mutableStateOf(false) }
 
     var viewerItem by remember { mutableStateOf<FileItem?>(null) }
+    var activeCategory by remember { mutableStateOf<String?>(null) }
+    var aiRequest by remember { mutableStateOf<Pair<String, String>?>(null) }
     var actionItem by remember { mutableStateOf<FileItem?>(null) }
     var renameItem by remember { mutableStateOf<FileItem?>(null) }
     var chmodItem by remember { mutableStateOf<FileItem?>(null) }
@@ -208,7 +213,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
     }
 
     val activeRootPath = if (isRootMode) "/" else FileRepo.rootDir.absolutePath
-    BackHandler(enabled = viewerItem == null && (fabMenuOpen || (selectedTab == 1 && currentDir.absolutePath != activeRootPath))) {
+    BackHandler(enabled = viewerItem == null && activeCategory == null && (fabMenuOpen || (selectedTab == 1 && currentDir.absolutePath != activeRootPath))) {
         if (fabMenuOpen) {
             fabMenuOpen = false
         } else if (selectedTab == 1 && currentDir.parentFile != null) {
@@ -243,6 +248,10 @@ private fun FluxFilesRoot(resumeTick: Int) {
                                     if (dir.exists()) currentDir = dir
                                 }
                                 selectedTab = 1
+                            },
+                            onOpenCategory = { key -> activeCategory = key },
+                            onAskAiOrganize = { names ->
+                                aiRequest = "Smart organize suggestions" to AiHelper.organizePrompt(names)
                             },
                             onFileClick = onFileClick,
                             onFileMore = { actionItem = it },
@@ -307,6 +316,19 @@ private fun FluxFilesRoot(resumeTick: Int) {
         }
     }
 
+    activeCategory?.let { catKey ->
+        CategoryFilesScreen(
+            typeKey = catKey,
+            onClose = { activeCategory = null },
+            onOpenFilter = { showFilter = true },
+            onAskAiOrganize = { names ->
+                aiRequest = "Organize $catKey" to AiHelper.organizePrompt(names)
+            },
+            onFileClick = onFileClick,
+            onFileMore = { actionItem = it },
+        )
+    }
+
     viewerItem?.let { item ->
         NativeFileViewer(
             item = item,
@@ -316,6 +338,15 @@ private fun FluxFilesRoot(resumeTick: Int) {
                 FileRepo.dataVersion++
                 refreshAll()
             },
+        )
+    }
+
+    aiRequest?.let { (title, prompt) ->
+        FluxAiSheet(
+            title = title,
+            prompt = prompt,
+            onOpenSettings = { showSettings = true },
+            onDismiss = { aiRequest = null },
         )
     }
 
@@ -343,6 +374,17 @@ private fun FluxFilesRoot(resumeTick: Int) {
                 Toast.makeText(ctx, "Ready to move. Open Browse and tap Paste.", Toast.LENGTH_SHORT).show()
             },
             onCompress = { compressItem = item },
+            onAskAi = if (!item.isDirectory && item.extension in setOf("txt", "md", "json", "xml", "log", "csv", "kt", "java", "py", "js", "html", "css", "sh", "prop", "cfg", "yml", "yaml")) {
+                {
+                    scope.launch {
+                        val content = withContext(Dispatchers.IO) {
+                            if (rootActive) RootOps.readText(item.path)
+                            else runCatching { item.file.readText() }.getOrNull()
+                        } ?: ""
+                        aiRequest = "AI summary · ${item.name}" to AiHelper.summarizePrompt(item.name, content)
+                    }
+                }
+            } else null,
             onExtract = {
                 scope.launch {
                     val dest = File(item.file.parentFile, item.file.nameWithoutExtension)

@@ -548,12 +548,17 @@ private fun CollectionCardView(
     contentAlpha: Float,
     onClick: () -> Unit,
 ) {
-    val thumb = rememberAsyncThumbnail(card.previewPath)
-    val badgeShape = remember(index) { md3eBadgeShape(index) }
+    val thumb = rememberAsyncHeroBanner(card.previewPath)
+    val accent = Color(card.accentColor)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
-            .background(Color(card.containerColor))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Color(card.containerColor), Color(0xFF14161A)),
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(corner))
             .clickable(onClick = onClick),
     ) {
         if (thumb != null) {
@@ -561,30 +566,36 @@ private fun CollectionCardView(
                 bitmap = thumb.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().alpha(0.56f),
+                modifier = Modifier.fillMaxSize(),
             )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color(0xCC0D1117)),
+                            colorStops = arrayOf(
+                                0.0f to Color(0x330A0C10),
+                                0.42f to Color(0x4D0A0C10),
+                                1.0f to Color(0xE60A0C10),
+                            ),
                         )
                     ),
             )
         }
+        // Sleek frosted glass badge with crisp tinted icon (never harsh flat stickers)
         Box(
             modifier = Modifier
                 .padding(top = 14.dp, start = 14.dp)
                 .size(38.dp)
-                .clip(badgeShape)
-                .background(Color(card.accentColor)),
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color(0x9912151B))
+                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(13.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = collectionIcon(card),
                 contentDescription = null,
-                tint = Color(0xFF14181F),
+                tint = accent,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -595,7 +606,7 @@ private fun CollectionCardView(
                 .alpha(contentAlpha),
         ) {
             FluxText(card.title, size = 24, color = Color.White, weight = FontWeight.ExtraBold)
-            FluxText(card.subtitle, size = 13, color = Color(0xFFE0E5EC), weight = FontWeight.Medium)
+            FluxText(card.subtitle, size = 13, color = Color(0xFFDDE3EC), weight = FontWeight.Medium)
         }
     }
 }
@@ -1027,6 +1038,15 @@ fun rememberAsyncThumbnail(path: String?): Bitmap? {
     var bmp by remember(path) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(path) {
         bmp = if (path == null) null else withContext(Dispatchers.IO) { FileRepo.loadThumbnail(path) }
+    }
+    return bmp
+}
+
+@Composable
+fun rememberAsyncHeroBanner(path: String?): Bitmap? {
+    var bmp by remember(path) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(path) {
+        bmp = if (path == null) null else withContext(Dispatchers.IO) { FileRepo.loadHeroBanner(path) }
     }
     return bmp
 }

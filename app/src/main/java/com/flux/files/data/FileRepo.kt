@@ -42,6 +42,8 @@ object FileRepo {
     var gridView by mutableStateOf(false)
     var rootEnabled by mutableStateOf(false)
     var rootGranted by mutableStateOf(false)
+    var aiApiKey by mutableStateOf("")
+    var aiModel by mutableStateOf(AiHelper.DEFAULT_MODEL)
     var profileInitials by mutableStateOf("F")
     var profilePhotoVersion by mutableIntStateOf(0)
     var sortOrder by mutableStateOf(SortOrder.DATE)
@@ -66,7 +68,10 @@ object FileRepo {
     var isScanning by mutableStateOf(false)
     var dataVersion by mutableIntStateOf(0)
 
-    private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024) {
+    private val thumbCache = object : LruCache<String, Bitmap>(32 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
+    private val heroCache = object : LruCache<String, Bitmap>(48 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
@@ -116,6 +121,8 @@ object FileRepo {
         showHidden = prefs.getBoolean("showHidden", false)
         gridView = prefs.getBoolean("gridView", false)
         rootEnabled = prefs.getBoolean("rootEnabled", false)
+        aiApiKey = prefs.getString("aiApiKey", "") ?: ""
+        aiModel = prefs.getString("aiModel", AiHelper.DEFAULT_MODEL) ?: AiHelper.DEFAULT_MODEL
         profileInitials = prefs.getString("profileInitials", "F") ?: "F"
         sortOrder = SortOrder.entries.getOrElse(prefs.getInt("sortOrder", 0)) { SortOrder.DATE }
         sortAscending = prefs.getBoolean("sortAscending", false)
@@ -133,6 +140,8 @@ object FileRepo {
             .putBoolean("showHidden", showHidden)
             .putBoolean("gridView", gridView)
             .putBoolean("rootEnabled", rootEnabled)
+            .putString("aiApiKey", aiApiKey.trim())
+            .putString("aiModel", aiModel.trim().ifEmpty { AiHelper.DEFAULT_MODEL })
             .putString("profileInitials", profileInitials.ifBlank { "F" }.take(2).uppercase(Locale.ROOT))
             .putInt("sortOrder", sortOrder.ordinal)
             .putBoolean("sortAscending", sortAscending)
@@ -636,15 +645,133 @@ object FileRepo {
         Toast.makeText(ctx, "Path copied", Toast.LENGTH_SHORT).show()
     }
 
+    // ---- Full-device recursive scan for native Category views
+    fun scanAllByType(typeKey: String): List<FileItem> {
+        val result = mutableListOf<File>()
+        val targetRoot = when (typeKey) {
+            "Downloads" -> File(rootDir, "Download")
+            "DCIM" -> File(rootDir, "DCIM")
+            "Documents" -> File(rootDir, "Documents")
+            else -> rootDir
+        }
+        val stack = ArrayDeque<File>()
+        stack.add(targetRoot)
+        val skipNames = setOf("Android", ".thumbnails", ".trashed", "lost+found")
+        while (stack.isNotEmpty() && result.size < 4000) {
+            val dir = stack.removeLast()
+            val list = try { dir.listFiles() } catch (_: Exception) { null } ?: continue
+            for (f in list) {
+                val n = f.name
+                if (!showHidden && n.startsWith(".")) continue
+                if (f.isDirectory) {
+                    if (n in skipNames && typeKey !in setOf("Downloads", "DCIM", "Documents")) continue
+                    stack.add(f)
+                } else {
+                    val match = when (typeKey) {
+                        "Images" -> classify(f) == FileKind.IMAGE
+                        "Videos" -> classify(f) == FileKind.VIDEO
+                        "Audio" -> classify(f) == FileKind.AUDIO
+                        "Docs" -> classify(f) in setOf(FileKind.PDF, FileKind.DOC, FileKind.CODE)
+                        "Archives" -> classify(f) == FileKind.ARCHIVE
+                        "APKs" -> classify(f) == FileKind.APK
+                        "Large" -> f.length() >= 50L * 1024L * 1024L
+                        "Downloads", "DCIM", "Documents" -> true
+                        else -> true
+                    }
+                    if (match) result.add(f)
+                }
+            }
+        }
+        val items = result.map { toFileItem(it) }
+        return when (typeKey) {
+            "Large" -> items.sortedByDescending { it.size }
+            else -> when (sortOrder) {
+                SortOrder.NAME -> items.sortedBy { it.name.lowercase(Locale.ROOT) }
+                SortOrder.SIZE -> items.sortedByDescending { it.size }
+                SortOrder.TYPE -> items.sortedBy { it.extension }
+                SortOrder.DATE -> items.sortedByDescending { it.lastModified }
+            }
+        }
+    }
+
+    fun findDuplicates(): List<List<FileItem>> {
+        val bySize = mutableMapOf<Long, MutableList<File>>()
+        val stack = ArrayDeque<File>()
+        stack.add(rootDir)
+        val skipNames = setOf("Android", ".thumbnails", "lost+found")
+        while (stack.isNotEmpty()) {
+            val dir = stack.removeLast()
+            val list = try { dir.listFiles() } catch (_: Exception) { null } ?: continue
+            for (f in list) {
+                if (f.name.startsWith(".")) continue
+                if (f.isDirectory) {
+                    if (f.name !in skipNames) stack.add(f)
+                } else if (f.length() > 16 * 1024L) { // Skip tiny files
+                    bySize.getOrPut(f.length()) { mutableListOf() }.add(f)
+                }
+            }
+        }
+        val dupGroups = mutableListOf<List<FileItem>>()
+        for ((_, files) in bySize) {
+            if (files.size < 2) continue
+            val byHash = mutableMapOf<String, MutableList<File>>()
+            for (f in files) {
+                val h = sha256Quick(f) ?: continue
+                byHash.getOrPut(h) { mutableListOf() }.add(f)
+            }
+            for ((_, group) in byHash) {
+                if (group.size >= 2) {
+                    dupGroups.add(group.sortedBy { it.lastModified() }.map { toFileItem(it) })
+                }
+            }
+        }
+        return dupGroups.sortedByDescending { g -> g.firstOrNull()?.size ?: 0L }
+    }
+
+    fun sha256Quick(file: File): String? {
+        return try {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(16 * 1024)
+                var read = 0
+                var total = 0L
+                while (input.read(buf).also { read = it } != -1 && total < 2L * 1024L * 1024L) {
+                    md.update(buf, 0, read)
+                    total += read
+                }
+            }
+            md.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun loadThumbnail(path: String): Bitmap? {
         thumbCache.get(path)?.let { return it }
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, bounds)
             var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 220) sample *= 2
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 260) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             BitmapFactory.decodeFile(path, opts)?.also { thumbCache.put(path, it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun loadHeroBanner(path: String): Bitmap? {
+        heroCache.get(path)?.let { return it }
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1080) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(path, opts)?.also { heroCache.put(path, it) }
         } catch (_: Exception) {
             null
         }
