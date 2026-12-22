@@ -853,6 +853,8 @@ fun FluxNavBar(
         Triple("Starred", Icons.Outlined.StarOutline, Icons.Rounded.Star),
         Triple("Bin", Icons.Outlined.Delete, Icons.Rounded.Delete),
     )
+    // Official Google Material 3 NavigationBar spec:
+    // 80dp height, 64x32dp active indicator pill, 24dp icon, 4dp gap, 12sp/16sp label
     Surface(
         color = NavBg,
         modifier = Modifier.fillMaxWidth(),
@@ -861,25 +863,30 @@ fun FluxNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .height(74.dp)
+                .height(80.dp)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEachIndexed { i, (label, outlineIcon, filledIcon) ->
                 val active = i == selectedTab
                 val scaleX by animateFloatAsState(
-                    targetValue = if (active) 1f else 0.25f,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                    targetValue = if (active) 1f else 0.0f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                     label = "pillSX",
                 )
-                val alpha by animateFloatAsState(if (active) 1f else 0f, tween(180), label = "pillA")
-                val tint by animateColorAsState(if (active) OnSecBox else Muted, tween(200), label = "navTint")
-                val labelColor by animateColorAsState(if (active) Ink else Muted, tween(200), label = "navTxt")
+                val alpha by animateFloatAsState(
+                    targetValue = if (active) 1f else 0f,
+                    animationSpec = tween(160),
+                    label = "pillA",
+                )
+                val tint by animateColorAsState(if (active) OnSecBox else Muted, tween(180), label = "navTint")
+                val labelColor by animateColorAsState(if (active) Ink else Muted, tween(180), label = "navTxt")
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .padding(top = 12.dp, bottom = 16.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -888,7 +895,7 @@ fun FluxNavBar(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box(
-                        modifier = Modifier.width(62.dp).height(32.dp),
+                        modifier = Modifier.width(64.dp).height(32.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
@@ -905,11 +912,19 @@ fun FluxNavBar(
                             imageVector = if (active) filledIcon else outlineIcon,
                             contentDescription = label,
                             tint = tint,
-                            modifier = Modifier.size(23.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     Spacer(Modifier.height(4.dp))
-                    FluxText(label, size = 12, color = labelColor, weight = if (active) FontWeight.Bold else FontWeight.Medium)
+                    Text(
+                        text = label,
+                        color = labelColor,
+                        fontFamily = Figtree,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
                 }
             }
         }

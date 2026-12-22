@@ -40,6 +40,8 @@ object FileRepo {
     var autoClean by mutableStateOf(true)
     var showHidden by mutableStateOf(false)
     var gridView by mutableStateOf(false)
+    var rootEnabled by mutableStateOf(false)
+    var rootGranted by mutableStateOf(false)
     var profileInitials by mutableStateOf("F")
     var profilePhotoVersion by mutableIntStateOf(0)
     var sortOrder by mutableStateOf(SortOrder.DATE)
@@ -52,6 +54,9 @@ object FileRepo {
     val collections = mutableStateListOf<CollectionCard>()
 
     var storageStats by mutableStateOf(StorageStats(0L, 1L))
+        private set
+
+    var categoryCounts by mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap())
         private set
 
     var clipboardPaths = mutableStateListOf<String>()
@@ -110,6 +115,7 @@ object FileRepo {
         autoClean = prefs.getBoolean("autoClean", true)
         showHidden = prefs.getBoolean("showHidden", false)
         gridView = prefs.getBoolean("gridView", false)
+        rootEnabled = prefs.getBoolean("rootEnabled", false)
         profileInitials = prefs.getString("profileInitials", "F") ?: "F"
         sortOrder = SortOrder.entries.getOrElse(prefs.getInt("sortOrder", 0)) { SortOrder.DATE }
         sortAscending = prefs.getBoolean("sortAscending", false)
@@ -126,6 +132,7 @@ object FileRepo {
             .putBoolean("autoClean", autoClean)
             .putBoolean("showHidden", showHidden)
             .putBoolean("gridView", gridView)
+            .putBoolean("rootEnabled", rootEnabled)
             .putString("profileInitials", profileInitials.ifBlank { "F" }.take(2).uppercase(Locale.ROOT))
             .putInt("sortOrder", sortOrder.ordinal)
             .putBoolean("sortAscending", sortAscending)
@@ -212,6 +219,30 @@ object FileRepo {
 
         recentFiles.clear()
         recentFiles.addAll(items)
+        val counts = mutableMapOf<String, Pair<Int, Long>>()
+        fun bump(key: String, size: Long) {
+            val prev = counts[key] ?: (0 to 0L)
+            counts[key] = (prev.first + 1) to (prev.second + size)
+        }
+        val scanDirs = listOf("DCIM/Camera", "Pictures", "Pictures/Screenshots", "Download", "Movies", "Documents", "Music")
+        for (rel in scanDirs) {
+            val d = File(rootDir, rel)
+            if (!d.exists() || !d.isDirectory) continue
+            d.listFiles()?.forEach { f ->
+                if (f.isFile && (showHidden || !f.name.startsWith("."))) {
+                    when (classify(f)) {
+                        FileKind.IMAGE -> bump("Images", f.length())
+                        FileKind.VIDEO -> bump("Videos", f.length())
+                        FileKind.AUDIO -> bump("Audio", f.length())
+                        FileKind.PDF, FileKind.DOC, FileKind.CODE -> bump("Docs", f.length())
+                        FileKind.ARCHIVE -> bump("Archives", f.length())
+                        FileKind.APK -> bump("APKs", f.length())
+                        else -> {}
+                    }
+                }
+            }
+        }
+        categoryCounts = counts
         collections.clear()
         if (builtCollections.isNotEmpty()) {
             collections.addAll(builtCollections)

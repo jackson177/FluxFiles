@@ -37,6 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.flux.files.data.FileItem
 import com.flux.files.data.FileRepo
+import com.flux.files.data.RootOps
+import com.flux.files.data.ZipOps
 import com.flux.files.ui.components.ExpandableFab
 import com.flux.files.ui.components.FileActionsSheet
 import com.flux.files.ui.components.FileInfoDialog
@@ -47,7 +49,9 @@ import com.flux.files.ui.components.TextInputDialog
 import com.flux.files.ui.screens.BinScreen
 import com.flux.files.ui.screens.BrowseScreen
 import com.flux.files.ui.screens.HomeScreen
+import com.flux.files.ui.screens.NativeFileViewer
 import com.flux.files.ui.screens.StarredScreen
+import com.flux.files.ui.screens.canOpenNatively
 import com.flux.files.ui.theme.Bg
 import com.flux.files.ui.theme.FluxFilesTheme
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +87,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var currentDir by remember { mutableStateOf(FileRepo.rootDir) }
+    var isRootMode by remember { mutableStateOf(false) }
     var hasPermission by remember { mutableStateOf(FileRepo.hasStoragePermission(ctx)) }
 
     var fabMenuOpen by remember { mutableStateOf(false) }
@@ -91,8 +96,11 @@ private fun FluxFilesRoot(resumeTick: Int) {
     var showNewFolder by remember { mutableStateOf(false) }
     var showNewFile by remember { mutableStateOf(false) }
 
+    var viewerItem by remember { mutableStateOf<FileItem?>(null) }
     var actionItem by remember { mutableStateOf<FileItem?>(null) }
     var renameItem by remember { mutableStateOf<FileItem?>(null) }
+    var chmodItem by remember { mutableStateOf<FileItem?>(null) }
+    var compressItem by remember { mutableStateOf<FileItem?>(null) }
     var infoItem by remember { mutableStateOf<FileItem?>(null) }
 
     val homeState = rememberLazyListState()
@@ -134,6 +142,9 @@ private fun FluxFilesRoot(resumeTick: Int) {
 
     LaunchedEffect(resumeTick) {
         hasPermission = FileRepo.hasStoragePermission(ctx)
+        if (FileRepo.rootEnabled && !FileRepo.rootGranted) {
+            FileRepo.rootGranted = withContext(Dispatchers.IO) { RootOps.checkRoot() }
+        }
         refreshAll()
     }
 
@@ -189,12 +200,15 @@ private fun FluxFilesRoot(resumeTick: Int) {
         if (item.isDirectory) {
             currentDir = item.file
             selectedTab = 1
+        } else if (isRootMode || canOpenNatively(item)) {
+            viewerItem = item
         } else {
             FileRepo.openFile(ctx, item)
         }
     }
 
-    BackHandler(enabled = fabMenuOpen || (selectedTab == 1 && currentDir.absolutePath != FileRepo.rootDir.absolutePath)) {
+    val activeRootPath = if (isRootMode) "/" else FileRepo.rootDir.absolutePath
+    BackHandler(enabled = viewerItem == null && (fabMenuOpen || (selectedTab == 1 && currentDir.absolutePath != activeRootPath))) {
         if (fabMenuOpen) {
             fabMenuOpen = false
         } else if (selectedTab == 1 && currentDir.parentFile != null) {
@@ -220,8 +234,14 @@ private fun FluxFilesRoot(resumeTick: Int) {
                             onOpenSettings = { showSettings = true },
                             onOpenFilter = { showFilter = true },
                             onOpenCollectionPath = { path ->
-                                val dir = File(path)
-                                if (dir.exists()) currentDir = dir
+                                if (path == "/" && FileRepo.rootEnabled && FileRepo.rootGranted) {
+                                    isRootMode = true
+                                    currentDir = File("/")
+                                } else {
+                                    isRootMode = false
+                                    val dir = File(path)
+                                    if (dir.exists()) currentDir = dir
+                                }
                                 selectedTab = 1
                             },
                             onFileClick = onFileClick,
@@ -229,6 +249,11 @@ private fun FluxFilesRoot(resumeTick: Int) {
                         )
                         1 -> BrowseScreen(
                             currentDir = currentDir,
+                            isRootMode = isRootMode,
+                            onToggleRootMode = { enable ->
+                                isRootMode = enable
+                                currentDir = if (enable) File("/") else FileRepo.rootDir
+                            },
                             listState = browseState,
                             hasPermission = hasPermission,
                             onNavigate = { currentDir = it },
@@ -282,10 +307,24 @@ private fun FluxFilesRoot(resumeTick: Int) {
         }
     }
 
+    viewerItem?.let { item ->
+        NativeFileViewer(
+            item = item,
+            isRootMode = isRootMode && selectedTab == 1,
+            onClose = { viewerItem = null },
+            onChanged = {
+                FileRepo.dataVersion++
+                refreshAll()
+            },
+        )
+    }
+
     actionItem?.let { item ->
+        val rootActive = isRootMode && selectedTab == 1
         FileActionsSheet(
             item = item,
             isStarred = FileRepo.isStarred(item.path),
+            isRootMode = rootActive,
             onDismiss = { actionItem = null },
             onOpen = { onFileClick(item) },
             onShare = { FileRepo.shareFile(ctx, item) },
@@ -303,10 +342,29 @@ private fun FluxFilesRoot(resumeTick: Int) {
                 FileRepo.clipboardIsMove = true
                 Toast.makeText(ctx, "Ready to move. Open Browse and tap Paste.", Toast.LENGTH_SHORT).show()
             },
+            onCompress = { compressItem = item },
+            onExtract = {
+                scope.launch {
+                    val dest = File(item.file.parentFile, item.file.nameWithoutExtension)
+                    val count = withContext(Dispatchers.IO) {
+                        runCatching { ZipOps.extractAll(item.file, dest) }.getOrDefault(0)
+                    }
+                    FileRepo.dataVersion++
+                    refreshAll()
+                    Toast.makeText(ctx, "Extracted $count files to ${dest.name}/", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onChmod = { chmodItem = item },
             onCopyPath = { FileRepo.copyPath(ctx, item.path) },
             onInfo = { infoItem = item },
             onTrash = {
-                if (FileRepo.moveToBin(item)) {
+                if (rootActive) {
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { RootOps.delete(item.path) }
+                        FileRepo.dataVersion++
+                        Toast.makeText(ctx, if (ok) "Deleted (root)" else "Root delete failed", Toast.LENGTH_SHORT).show()
+                    }
+                } else if (FileRepo.moveToBin(item)) {
                     Toast.makeText(ctx, "Moved to Bin", Toast.LENGTH_SHORT).show()
                     refreshAll()
                 } else {
@@ -316,7 +374,47 @@ private fun FluxFilesRoot(resumeTick: Int) {
         )
     }
 
+    compressItem?.let { item ->
+        TextInputDialog(
+            title = "Compress to ZIP",
+            initialValue = "${item.file.nameWithoutExtension}.zip",
+            placeholder = "archive.zip",
+            confirmLabel = "Compress",
+            onDismiss = { compressItem = null },
+            onConfirm = { rawName ->
+                val zipName = if (rawName.lowercase().endsWith(".zip")) rawName else "$rawName.zip"
+                val destZip = File(item.file.parentFile ?: FileRepo.rootDir, zipName)
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { ZipOps.compress(listOf(item.file), destZip) }
+                    FileRepo.dataVersion++
+                    refreshAll()
+                    Toast.makeText(ctx, if (ok) "Created $zipName" else "Compression failed", Toast.LENGTH_SHORT).show()
+                }
+                compressItem = null
+            },
+        )
+    }
+
+    chmodItem?.let { item ->
+        TextInputDialog(
+            title = "Permissions (chmod)",
+            initialValue = "644",
+            placeholder = "e.g. 755 or 644",
+            confirmLabel = "Apply",
+            onDismiss = { chmodItem = null },
+            onConfirm = { mode ->
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { RootOps.chmod(item.path, mode.trim()) }
+                    Toast.makeText(ctx, if (ok) "Updated permissions to $mode" else "chmod failed", Toast.LENGTH_SHORT).show()
+                    FileRepo.dataVersion++
+                }
+                chmodItem = null
+            },
+        )
+    }
+
     renameItem?.let { item ->
+        val rootActive = isRootMode && selectedTab == 1
         TextInputDialog(
             title = "Rename",
             initialValue = item.name,
@@ -324,7 +422,15 @@ private fun FluxFilesRoot(resumeTick: Int) {
             confirmLabel = "Rename",
             onDismiss = { renameItem = null },
             onConfirm = { newName ->
-                if (FileRepo.rename(item, newName)) {
+                if (rootActive) {
+                    val parent = item.path.substringBeforeLast('/').ifEmpty { "/" }
+                    val dst = if (parent == "/") "/$newName" else "$parent/$newName"
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { RootOps.move(item.path, dst) }
+                        FileRepo.dataVersion++
+                        Toast.makeText(ctx, if (ok) "Renamed" else "Root rename failed", Toast.LENGTH_SHORT).show()
+                    }
+                } else if (FileRepo.rename(item, newName)) {
                     Toast.makeText(ctx, "Renamed", Toast.LENGTH_SHORT).show()
                     refreshAll()
                 } else {
@@ -340,6 +446,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
     }
 
     if (showNewFolder) {
+        val rootActive = isRootMode && selectedTab == 1
         val target = if (selectedTab == 1) currentDir else FileRepo.rootDir
         TextInputDialog(
             title = "New folder",
@@ -347,7 +454,14 @@ private fun FluxFilesRoot(resumeTick: Int) {
             confirmLabel = "Create",
             onDismiss = { showNewFolder = false },
             onConfirm = { name ->
-                if (FileRepo.createFolder(target, name)) {
+                if (rootActive) {
+                    val dst = if (target.absolutePath == "/") "/$name" else "${target.absolutePath}/$name"
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { RootOps.mkdir(dst) }
+                        FileRepo.dataVersion++
+                        Toast.makeText(ctx, if (ok) "Folder created (root)" else "Root mkdir failed", Toast.LENGTH_SHORT).show()
+                    }
+                } else if (FileRepo.createFolder(target, name)) {
                     Toast.makeText(ctx, "Folder created", Toast.LENGTH_SHORT).show()
                     refreshAll()
                 } else {

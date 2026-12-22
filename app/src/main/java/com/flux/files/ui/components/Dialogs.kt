@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
@@ -33,7 +34,10 @@ import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -49,7 +53,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import com.flux.files.data.RootOps
+import android.widget.Toast
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,13 +84,18 @@ import java.util.Locale
 fun FileActionsSheet(
     item: FileItem,
     isStarred: Boolean,
+    isRootMode: Boolean = false,
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
+    onOpenExternal: () -> Unit = onOpen,
     onShare: () -> Unit,
     onStar: () -> Unit,
     onRename: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
+    onCompress: () -> Unit = {},
+    onExtract: () -> Unit = {},
+    onChmod: () -> Unit = {},
     onCopyPath: () -> Unit,
     onInfo: () -> Unit,
     onTrash: () -> Unit,
@@ -101,21 +114,30 @@ fun FileActionsSheet(
         ) {
             FluxText(item.name, size = 20, weight = FontWeight.ExtraBold, maxLines = 2)
             FluxText(
-                if (item.isDirectory) "${item.childCount} items · Folder"
-                else "${FileRepo.formatSize(item.size)} · ${item.extension.uppercase(Locale.ROOT).ifEmpty { "File" }}",
+                buildString {
+                    if (isRootMode) append("Root · ")
+                    if (item.isDirectory) {
+                        append(if (item.childCount >= 0) "${item.childCount} items · Folder" else "Folder")
+                    } else {
+                        append("${FileRepo.formatSize(item.size)} · ${item.extension.uppercase(Locale.ROOT).ifEmpty { "File" }}")
+                    }
+                },
                 size = 13,
                 color = Muted,
             )
             Spacer(Modifier.height(10.dp))
-            SheetRow(if (item.isDirectory) Icons.Rounded.FolderOpen else Icons.Rounded.OpenInNew, "Open") { onDismiss(); onOpen() }
-            if (!item.isDirectory) SheetRow(Icons.Rounded.Share, "Share") { onDismiss(); onShare() }
+            SheetRow(if (item.isDirectory) Icons.Rounded.FolderOpen else Icons.Rounded.OpenInNew, if (item.isDirectory) "Open folder" else "Open") { onDismiss(); onOpen() }
+            if (!item.isDirectory && !isRootMode) SheetRow(Icons.Rounded.Share, "Share") { onDismiss(); onShare() }
+            if (!isRootMode && item.extension == "zip") SheetRow(Icons.Rounded.Unarchive, "Extract archive") { onDismiss(); onExtract() }
+            if (!isRootMode) SheetRow(Icons.Rounded.Archive, "Compress to ZIP") { onDismiss(); onCompress() }
             SheetRow(if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline, if (isStarred) "Remove from Starred" else "Add to Starred") { onDismiss(); onStar() }
             SheetRow(Icons.Rounded.DriveFileRenameOutline, "Rename") { onDismiss(); onRename() }
             SheetRow(Icons.Rounded.ContentCopy, "Copy") { onDismiss(); onCopy() }
             SheetRow(Icons.Rounded.ContentCut, "Move") { onDismiss(); onMove() }
+            if (isRootMode) SheetRow(Icons.Rounded.Lock, "Permissions (chmod)") { onDismiss(); onChmod() }
             SheetRow(Icons.Rounded.Link, "Copy path") { onDismiss(); onCopyPath() }
             SheetRow(Icons.Rounded.Info, "Details") { onDismiss(); onInfo() }
-            SheetRow(Icons.Rounded.Delete, "Move to Bin", Color(0xFFFF8A80)) { onDismiss(); onTrash() }
+            SheetRow(Icons.Rounded.Delete, if (isRootMode) "Delete (root)" else "Move to Bin", Color(0xFFFF8A80)) { onDismiss(); onTrash() }
         }
     }
 }
@@ -290,7 +312,9 @@ fun SettingsSheet(
 ) {
     val themes = listOf("System", "Dark", "Light", "AMOLED")
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var initials by remember { mutableStateOf(FileRepo.profileInitials) }
+    var rootChecking by remember { mutableStateOf(false) }
     var profileBmp by remember(FileRepo.profilePhotoVersion) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(FileRepo.profilePhotoVersion) {
         profileBmp = withContext(Dispatchers.IO) { FileRepo.loadProfileBitmap() }
@@ -421,13 +445,54 @@ fun SettingsSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     FluxText("Show hidden files", size = 15)
                     FluxText("Display dotfiles and system folders", size = 12, color = Muted)
                 }
                 Md3eSwitch(checked = FileRepo.showHidden) {
                     FileRepo.showHidden = it
                     FileRepo.savePrefs()
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Security, contentDescription = null, tint = Pri, modifier = Modifier.size(16.dp))
+                        FluxText("Root file manager", size = 15)
+                    }
+                    FluxText(
+                        when {
+                            rootChecking -> "Checking superuser access…"
+                            FileRepo.rootEnabled && FileRepo.rootGranted -> "Root granted · browse & edit /"
+                            else -> "Requires a rooted device (su)"
+                        },
+                        size = 12,
+                        color = Muted,
+                    )
+                }
+                Md3eSwitch(checked = FileRepo.rootEnabled) { enable ->
+                    if (!enable) {
+                        FileRepo.rootEnabled = false
+                        FileRepo.savePrefs()
+                    } else {
+                        scope.launch {
+                            rootChecking = true
+                            val ok = withContext(Dispatchers.IO) { RootOps.checkRoot() }
+                            rootChecking = false
+                            FileRepo.rootGranted = ok
+                            FileRepo.rootEnabled = ok
+                            FileRepo.savePrefs()
+                            Toast.makeText(
+                                ctx,
+                                if (ok) "Root access granted" else "Root access denied or device not rooted",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
                 }
             }
             OutlinedTextField(

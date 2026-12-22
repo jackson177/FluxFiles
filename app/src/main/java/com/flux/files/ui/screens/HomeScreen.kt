@@ -20,8 +20,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -185,6 +197,85 @@ fun HomeScreen(
                         }
                     },
                 )
+            }
+            item(key = "shortcuts") {
+                val shortcuts = buildList {
+                    add(Triple("Downloads", Icons.Rounded.Download, "${FileRepo.rootDir.absolutePath}/Download"))
+                    add(Triple("DCIM", Icons.Rounded.Image, "${FileRepo.rootDir.absolutePath}/DCIM"))
+                    add(Triple("Documents", Icons.Rounded.Description, "${FileRepo.rootDir.absolutePath}/Documents"))
+                    add(Triple("Internal", Icons.Rounded.Smartphone, FileRepo.rootDir.absolutePath))
+                    if (FileRepo.rootEnabled && FileRepo.rootGranted) {
+                        add(Triple("Root /", Icons.Rounded.Security, "/"))
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    shortcuts.forEach { (label, icon, path) ->
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Surf)
+                                .clickable { onOpenCollectionPath(path) }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(icon, contentDescription = null, tint = Pri, modifier = Modifier.size(16.dp))
+                            FluxText(label, size = 13, weight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            if (FileRepo.categoryCounts.isNotEmpty()) {
+                item(key = "categories") {
+                    val catMeta = listOf(
+                        Triple("Images", Icons.Rounded.Image, Color(0xFFB5E892) to "${FileRepo.rootDir.absolutePath}/DCIM/Camera"),
+                        Triple("Videos", Icons.Rounded.Videocam, Color(0xFFFFB3C6) to "${FileRepo.rootDir.absolutePath}/Movies"),
+                        Triple("Audio", Icons.Rounded.AudioFile, Color(0xFFD9C2FF) to "${FileRepo.rootDir.absolutePath}/Music"),
+                        Triple("Docs", Icons.Rounded.Description, Color(0xFFFFD580) to "${FileRepo.rootDir.absolutePath}/Documents"),
+                        Triple("Archives", Icons.Rounded.Archive, Color(0xFFFFC99F) to "${FileRepo.rootDir.absolutePath}/Download"),
+                        Triple("APKs", Icons.Rounded.Android, Color(0xFFA8E6CF) to "${FileRepo.rootDir.absolutePath}/Download"),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (rowItems in catMeta.chunked(3)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowItems.forEach { (label, icon, pair) ->
+                                    val stat = FileRepo.categoryCounts[label] ?: (0 to 0L)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .background(Surf)
+                                            .clickable { onOpenCollectionPath(pair.second) }
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(pair.first),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(icon, contentDescription = null, tint = Color(0xFF14181F), modifier = Modifier.size(16.dp))
+                                        }
+                                        FluxText(label, size = 13, weight = FontWeight.Bold)
+                                        FluxText(
+                                            if (stat.first == 0) "0 items" else "${stat.first} · ${FileRepo.formatSize(stat.second)}",
+                                            size = 11,
+                                            color = Muted,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             item(key = "recentHeader") {
                 Row(

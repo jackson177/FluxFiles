@@ -2,35 +2,42 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="32dp"
     android:height="32dp"
-    android:viewportWidth="138"
-    android:viewportHeight="138">
-    <group
-        android:translateX="-66"
-        android:translateY="-67">
-        <path
-            android:fillColor="#FF5144"
-            android:pathData="M166,122 V98 Q166,85 179,85 Q192,85 192,98 V122Z" />
-        <path
-            android:fillColor="#FFCB18"
-            android:pathData="M143,122 V98 Q143,85 156,85 Q169,85 169,98 V122Z" />
-        <path
-            android:fillColor="#17BF69"
-            android:pathData="M120,122 V98 Q120,85 133,85 Q146,85 146,98 V122Z" />
-        <path
-            android:fillType="evenOdd"
-            android:pathData="M72,109 Q72,82 98,82 H109 Q122,82 129,93 L135,102 Q140,110 151,110 H180 Q198,110 198,127 V161 Q198,189 169,189 H101 Q72,189 72,161ZM96,153 H124 A6,6 0 0 1 124,165 H96 A6,6 0 0 1 96,153Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:endX="140"
-                    android:endY="191"
-                    android:startX="96"
-                    android:startY="113"
-                    android:type="linear">
-                    <item android:color="#FF54B3FF" android:offset="0.0" />
-                    <item android:color="#FF3188FF" android:offset="0.65" />
-                    <item android:color="#FF3165EF" android:offset="1.0" />
-                </gradient>
-            </aapt:attr>
-        </path>
-    </group>
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Back expressive layered sheet (red/coral) -->
+    <path
+        android:fillColor="#FFFF6B5B"
+        android:pathData="M24,10 H36 A4,4 0 0 1 40,14 V22 H20 V14 A4,4 0 0 1 24,10 Z" />
+    <!-- Middle expressive sheet (warm amber) -->
+    <path
+        android:fillColor="#FFFFCC33"
+        android:pathData="M14,13 H34 A4,4 0 0 1 38,17 V24 H10 V17 A4,4 0 0 1 14,13 Z" />
+    <!-- Accent peek tab (mint green) -->
+    <path
+        android:fillColor="#FF34D399"
+        android:pathData="M8,16 H20 A4,4 0 0 1 24,20 V26 H8 V20 A4,4 0 0 1 8,16 Z" />
+    <!-- Main soft-squircle folder body -->
+    <path
+        android:pathData="M6,14 C6,9.58 9.58,6 14,6 H18.5 C20.4,6 22.15,7.05 23.05,8.7 L24.6,11.6 C25.2,12.7 26.35,13.4 27.6,13.4 H36 C40.42,13.4 44,16.98 44,21.4 V34 C44,39.52 39.52,44 34,44 H14 C8.48,44 4,39.52 4,34 V16 C4,14.9 4.9,14 6,14 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="8"
+                android:startY="10"
+                android:endX="40"
+                android:endY="42"
+                android:type="linear">
+                <item android:color="#FF60A5FA" android:offset="0.0" />
+                <item android:color="#FF3B82F6" android:offset="0.55" />
+                <item android:color="#FF2563EB" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- MD3E expressive pill latch inside folder -->
+    <path
+        android:fillColor="#FFE0F2FE"
+        android:pathData="M13,26 H25 A3,3 0 0 1 25,32 H13 A3,3 0 0 1 13,26 Z" />
+    <!-- Expressive circular dot accent -->
+    <path
+        android:fillColor="#FFBAE6FD"
+        android:pathData="M32,29 m-3,0 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0" />
 </vector>

@@ -57,6 +57,9 @@ import androidx.compose.ui.unit.dp
 import com.flux.files.data.FileItem
 import com.flux.files.data.FileKind
 import com.flux.files.data.FileRepo
+import com.flux.files.data.RootOps
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Smartphone
 import com.flux.files.ui.components.FluxFilesHeader
 import com.flux.files.ui.components.FluxText
 import com.flux.files.ui.components.GroupedFileRow
@@ -75,6 +78,8 @@ import java.io.File
 @Composable
 fun BrowseScreen(
     currentDir: File,
+    isRootMode: Boolean,
+    onToggleRootMode: (Boolean) -> Unit,
     listState: LazyListState,
     hasPermission: Boolean,
     onNavigate: (File) -> Unit,
@@ -85,37 +90,53 @@ fun BrowseScreen(
     onPasted: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val rootPath = FileRepo.rootDir.absolutePath
+    val rootPath = if (isRootMode) "/" else FileRepo.rootDir.absolutePath
     var items by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
 
     LaunchedEffect(
         currentDir.absolutePath,
+        isRootMode,
         FileRepo.dataVersion,
         FileRepo.showHidden,
         FileRepo.sortOrder,
         FileRepo.sortAscending,
         hasPermission,
     ) {
-        if (!hasPermission) {
+        if (!isRootMode && !hasPermission) {
             items = emptyList()
             loading = false
             return@LaunchedEffect
         }
         loading = true
-        items = withContext(Dispatchers.IO) { FileRepo.listDirectory(currentDir) }
+        items = withContext(Dispatchers.IO) {
+            if (isRootMode) RootOps.listDir(currentDir.absolutePath, FileRepo.showHidden)
+            else FileRepo.listDirectory(currentDir)
+        }
         loading = false
     }
 
-    val crumbs = remember(currentDir.absolutePath) {
+    val crumbs = remember(currentDir.absolutePath, isRootMode) {
         val list = mutableListOf<Pair<String, File>>()
-        list.add("Internal" to FileRepo.rootDir)
-        val rel = currentDir.absolutePath.removePrefix(rootPath).trim('/')
-        if (rel.isNotEmpty()) {
-            var acc = rootPath
-            for (part in rel.split('/')) {
-                acc = "$acc/$part"
-                list.add(part to File(acc))
+        if (isRootMode) {
+            list.add("Root /" to File("/"))
+            val rel = currentDir.absolutePath.trim('/')
+            if (rel.isNotEmpty()) {
+                var acc = ""
+                for (part in rel.split('/')) {
+                    acc = "$acc/$part"
+                    list.add(part to File(acc))
+                }
+            }
+        } else {
+            list.add("Internal" to FileRepo.rootDir)
+            val rel = currentDir.absolutePath.removePrefix(FileRepo.rootDir.absolutePath).trim('/')
+            if (rel.isNotEmpty()) {
+                var acc = FileRepo.rootDir.absolutePath
+                for (part in rel.split('/')) {
+                    acc = "$acc/$part"
+                    list.add(part to File(acc))
+                }
             }
         }
         list
@@ -123,24 +144,45 @@ fun BrowseScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         FluxFilesHeader(
-            title = "browse",
+            title = if (isRootMode) "root /" else "browse",
             onIconClick = {
                 FileRepo.themedHeaderIcon = !FileRepo.themedHeaderIcon
                 FileRepo.savePrefs()
             },
             onProfileClick = onOpenSettings,
             trailingAction = {
-                IconButton(
-                    onClick = {
-                        FileRepo.gridView = !FileRepo.gridView
-                        FileRepo.savePrefs()
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (FileRepo.gridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
-                        contentDescription = "Switch layout",
-                        tint = Ink,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (FileRepo.rootEnabled && FileRepo.rootGranted) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (isRootMode) Pri else Surf)
+                                .clickable { onToggleRootMode(!isRootMode) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (isRootMode) Icons.Rounded.Security else Icons.Rounded.Smartphone,
+                                    contentDescription = null,
+                                    tint = if (isRootMode) OnPri else Ink,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                FluxText(if (isRootMode) "Root" else "Internal", size = 12, color = if (isRootMode) OnPri else Ink, weight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            FileRepo.gridView = !FileRepo.gridView
+                            FileRepo.savePrefs()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (FileRepo.gridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
+                            contentDescription = "Switch layout",
+                            tint = Ink,
+                        )
+                    }
                 }
             },
         )
@@ -207,9 +249,26 @@ fun BrowseScreen(
                         .clip(CircleShape)
                         .background(Pri)
                         .clickable {
-                            val n = FileRepo.pasteClipboard(currentDir)
-                            Toast.makeText(ctx, "Pasted $n item(s)", Toast.LENGTH_SHORT).show()
-                            onPasted()
+                            if (isRootMode) {
+                                val srcList = FileRepo.clipboardPaths.toList()
+                                val move = FileRepo.clipboardIsMove
+                                val targetPath = currentDir.absolutePath
+                                var n = 0
+                                srcList.forEach { sp ->
+                                    val name = sp.substringAfterLast('/')
+                                    val dst = if (targetPath == "/") "/$name" else "$targetPath/$name"
+                                    val ok = if (move) RootOps.move(sp, dst) else RootOps.copy(sp, dst)
+                                    if (ok) n++
+                                }
+                                if (move) FileRepo.clipboardPaths.clear()
+                                FileRepo.dataVersion++
+                                Toast.makeText(ctx, "Root pasted $n item(s)", Toast.LENGTH_SHORT).show()
+                                onPasted()
+                            } else {
+                                val n = FileRepo.pasteClipboard(currentDir)
+                                Toast.makeText(ctx, "Pasted $n item(s)", Toast.LENGTH_SHORT).show()
+                                onPasted()
+                            }
                         }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
