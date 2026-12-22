@@ -1,0 +1,387 @@
+package com.flux.files.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.flux.files.data.FileItem
+import com.flux.files.data.FileRepo
+import com.flux.files.data.SortOrder
+import com.flux.files.ui.theme.Figtree
+import com.flux.files.ui.theme.Ink
+import com.flux.files.ui.theme.Muted
+import com.flux.files.ui.theme.OnPri
+import com.flux.files.ui.theme.Pri
+import com.flux.files.ui.theme.Surf
+import com.flux.files.ui.theme.SurfHigh
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FileActionsSheet(
+    item: FileItem,
+    isStarred: Boolean,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onStar: () -> Unit,
+    onRename: () -> Unit,
+    onCopy: () -> Unit,
+    onMove: () -> Unit,
+    onCopyPath: () -> Unit,
+    onInfo: () -> Unit,
+    onTrash: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Surf,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FluxText(item.name, size = 20, weight = FontWeight.ExtraBold, maxLines = 2)
+            FluxText(
+                if (item.isDirectory) "${item.childCount} items · Folder"
+                else "${FileRepo.formatSize(item.size)} · ${item.extension.uppercase(Locale.ROOT).ifEmpty { "File" }}",
+                size = 13,
+                color = Muted,
+            )
+            Spacer(Modifier.height(10.dp))
+            SheetRow(if (item.isDirectory) Icons.Rounded.FolderOpen else Icons.Rounded.OpenInNew, "Open") { onDismiss(); onOpen() }
+            if (!item.isDirectory) SheetRow(Icons.Rounded.Share, "Share") { onDismiss(); onShare() }
+            SheetRow(if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline, if (isStarred) "Remove from Starred" else "Add to Starred") { onDismiss(); onStar() }
+            SheetRow(Icons.Rounded.DriveFileRenameOutline, "Rename") { onDismiss(); onRename() }
+            SheetRow(Icons.Rounded.ContentCopy, "Copy") { onDismiss(); onCopy() }
+            SheetRow(Icons.Rounded.ContentCut, "Move") { onDismiss(); onMove() }
+            SheetRow(Icons.Rounded.Link, "Copy path") { onDismiss(); onCopyPath() }
+            SheetRow(Icons.Rounded.Info, "Details") { onDismiss(); onInfo() }
+            SheetRow(Icons.Rounded.Delete, "Move to Bin", Color(0xFFFF8A80)) { onDismiss(); onTrash() }
+        }
+    }
+}
+
+@Composable
+private fun SheetRow(icon: ImageVector, label: String, color: Color = Ink, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        FluxText(label, size = 15, color = color, weight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun TextInputDialog(
+    title: String,
+    initialValue: String = "",
+    placeholder: String = "",
+    confirmLabel: String = "Create",
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var value by remember { mutableStateOf(initialValue) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surf,
+        title = { FluxText(title, size = 20, weight = FontWeight.ExtraBold) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                placeholder = { Text(placeholder, fontFamily = Figtree) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Pri)
+                    .clickable { onConfirm(value) }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                FluxText(confirmLabel, size = 14, color = OnPri, weight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { FluxText("Cancel", size = 14, color = Muted) }
+        },
+    )
+}
+
+@Composable
+fun FileInfoDialog(item: FileItem, onDismiss: () -> Unit) {
+    val dateStr = remember(item.lastModified) {
+        SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()).format(Date(item.lastModified))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surf,
+        title = { FluxText("File details", size = 20, weight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoLine("Name", item.name)
+                InfoLine("Type", if (item.isDirectory) "Folder" else item.extension.uppercase(Locale.ROOT).ifEmpty { "File" })
+                InfoLine("Size", if (item.isDirectory) "${item.childCount} items" else "${FileRepo.formatSize(item.size)} (${item.size} bytes)")
+                InfoLine("Modified", dateStr)
+                InfoLine("Location", item.path)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { FluxText("Close", size = 14, color = Pri, weight = FontWeight.Bold) }
+        },
+    )
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Column {
+        FluxText(label, size = 12, color = Muted, weight = FontWeight.Medium)
+        FluxText(value, size = 14, color = Ink, weight = FontWeight.SemiBold, maxLines = 4)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FilterSortSheet(
+    onDismiss: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Surf,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FluxText("Sort & filters", size = 20, weight = FontWeight.ExtraBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                SortOrder.entries.forEach { order ->
+                    val active = FileRepo.sortOrder == order
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(if (active) Pri else SurfHigh)
+                            .clickable {
+                                FileRepo.sortOrder = order
+                                FileRepo.savePrefs()
+                                onChanged()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FluxText(
+                            order.name.lowercase().replaceFirstChar { it.uppercase() },
+                            size = 13,
+                            color = if (active) OnPri else Ink,
+                            weight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                FluxText("Ascending order", size = 15)
+                Md3eSwitch(checked = FileRepo.sortAscending) {
+                    FileRepo.sortAscending = it
+                    FileRepo.savePrefs()
+                    onChanged()
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                FluxText("Show hidden files", size = 15)
+                Md3eSwitch(checked = FileRepo.showHidden) {
+                    FileRepo.showHidden = it
+                    FileRepo.savePrefs()
+                    onChanged()
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(
+    hasPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val themes = listOf("System", "Dark", "Light", "AMOLED")
+    var initials by remember { mutableStateOf(FileRepo.profileInitials) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Surf,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FluxText("Flux Files settings", size = 22, weight = FontWeight.ExtraBold)
+            FluxText("Theme", size = 14, color = Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                themes.forEachIndexed { idx, name ->
+                    val active = FileRepo.theme == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(if (active) Pri else SurfHigh)
+                            .clickable {
+                                FileRepo.theme = idx
+                                FileRepo.savePrefs()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FluxText(name, size = 12, color = if (active) OnPri else Ink, weight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        FluxText("Wallpaper colors", size = 15)
+                        FluxText("Use Material You dynamic palette", size = 12, color = Muted)
+                    }
+                    Md3eSwitch(checked = FileRepo.dynamic) {
+                        FileRepo.dynamic = it
+                        FileRepo.savePrefs()
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    FluxText("Themed top icon", size = 15)
+                    FluxText("Tint the header folder icon to match your theme", size = 12, color = Muted)
+                }
+                Md3eSwitch(checked = FileRepo.themedHeaderIcon) {
+                    FileRepo.themedHeaderIcon = it
+                    FileRepo.savePrefs()
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    FluxText("Show hidden files", size = 15)
+                    FluxText("Display dotfiles and system folders", size = 12, color = Muted)
+                }
+                Md3eSwitch(checked = FileRepo.showHidden) {
+                    FileRepo.showHidden = it
+                    FileRepo.savePrefs()
+                }
+            }
+            OutlinedTextField(
+                value = initials,
+                onValueChange = {
+                    val v = it.take(2).uppercase(Locale.ROOT)
+                    initials = v
+                    FileRepo.profileInitials = v.ifBlank { "F" }
+                    FileRepo.savePrefs()
+                },
+                label = { Text("Profile initials", fontFamily = Figtree) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!hasPermission) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .background(Pri)
+                        .clickable { onDismiss(); onRequestPermission() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FluxText("Grant All Files Access", size = 14, color = OnPri, weight = FontWeight.Bold)
+                }
+            }
+            FluxText("Flux Files 1.0.0 · Material 3 Expressive", size = 12, color = Muted)
+        }
+    }
+}

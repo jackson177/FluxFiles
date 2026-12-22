@@ -1,0 +1,588 @@
+package com.flux.files.data
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.provider.OpenableColumns
+import android.util.LruCache
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
+import java.util.UUID
+
+object FileRepo {
+    private lateinit var app: Context
+    private lateinit var prefs: SharedPreferences
+
+    // Appearance & prefs
+    var theme by mutableIntStateOf(0) // 0 System, 1 Dark, 2 Light, 3 AMOLED
+    var dynamic by mutableStateOf(true)
+    var themedHeaderIcon by mutableStateOf(false)
+    var autoClean by mutableStateOf(true)
+    var showHidden by mutableStateOf(false)
+    var gridView by mutableStateOf(false)
+    var profileInitials by mutableStateOf("F")
+    var sortOrder by mutableStateOf(SortOrder.DATE)
+    var sortAscending by mutableStateOf(false)
+
+    // Stateful lists
+    val starredPaths = mutableStateListOf<String>()
+    val binItems = mutableStateListOf<BinItem>()
+    val recentFiles = mutableStateListOf<FileItem>()
+    val collections = mutableStateListOf<CollectionCard>()
+
+    var storageStats by mutableStateOf(StorageStats(0L, 1L))
+        private set
+
+    var clipboardPaths = mutableStateListOf<String>()
+    var clipboardIsMove by mutableStateOf(false)
+
+    var lastJunkFreed by mutableStateOf<Long?>(null)
+    var isScanning by mutableStateOf(false)
+    var dataVersion by mutableIntStateOf(0)
+
+    private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
+
+    private val binDir: File get() = File(app.filesDir, "flux_bin").apply { mkdirs() }
+    val rootDir: File get() = Environment.getExternalStorageDirectory()
+
+    fun init(ctx: Context) {
+        if (::prefs.isInitialized) return
+        app = ctx.applicationContext
+        prefs = app.getSharedPreferences("flux_files", Context.MODE_PRIVATE)
+        theme = prefs.getInt("theme", 0)
+        dynamic = prefs.getBoolean("dynamic", true)
+        themedHeaderIcon = prefs.getBoolean("themedHeaderIcon", false)
+        autoClean = prefs.getBoolean("autoClean", true)
+        showHidden = prefs.getBoolean("showHidden", false)
+        gridView = prefs.getBoolean("gridView", false)
+        profileInitials = prefs.getString("profileInitials", "F") ?: "F"
+        sortOrder = SortOrder.entries.getOrElse(prefs.getInt("sortOrder", 0)) { SortOrder.DATE }
+        sortAscending = prefs.getBoolean("sortAscending", false)
+        loadStarred()
+        loadBin()
+        refreshStorage()
+    }
+
+    fun savePrefs() {
+        prefs.edit()
+            .putInt("theme", theme)
+            .putBoolean("dynamic", dynamic)
+            .putBoolean("themedHeaderIcon", themedHeaderIcon)
+            .putBoolean("autoClean", autoClean)
+            .putBoolean("showHidden", showHidden)
+            .putBoolean("gridView", gridView)
+            .putString("profileInitials", profileInitials.ifBlank { "F" }.take(2).uppercase(Locale.ROOT))
+            .putInt("sortOrder", sortOrder.ordinal)
+            .putBoolean("sortAscending", sortAscending)
+            .apply()
+    }
+
+    fun hasStoragePermission(ctx: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ctx.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    fun refreshStorage() {
+        try {
+            val stat = StatFs(rootDir.path)
+            val total = stat.totalBytes
+            val free = stat.availableBytes
+            storageStats = StorageStats((total - free).coerceAtLeast(0L), total.coerceAtLeast(1L))
+        } catch (_: Exception) {
+            storageStats = StorageStats(0L, 1L)
+        }
+    }
+
+    fun refreshHome(ctx: Context) {
+        refreshStorage()
+        if (!hasStoragePermission(ctx)) {
+            recentFiles.clear()
+            collections.clear()
+            buildFallbackCollections()
+            return
+        }
+        val candidates = listOf(
+            Triple("Camera", File(rootDir, "DCIM/Camera"), FileKind.IMAGE to (0xFF27402CL to 0xFFB5E892L)),
+            Triple("Downloads", File(rootDir, "Download"), FileKind.DOC to (0xFF453D28L to 0xFFFFD580L)),
+            Triple("Screenshots", File(rootDir, "Pictures/Screenshots"), FileKind.IMAGE to (0xFF253046L to 0xFFB7D0FAL)),
+            Triple("Movies", File(rootDir, "Movies"), FileKind.VIDEO to (0xFF4A2F38L to 0xFFFFB3C6L)),
+            Triple("Documents", File(rootDir, "Documents"), FileKind.PDF to (0xFF3A3148L to 0xFFD9C2FFL)),
+        )
+        val builtCollections = mutableListOf<CollectionCard>()
+        val gathered = mutableListOf<File>()
+
+        for ((title, dir, meta) in candidates) {
+            if (!dir.exists() || !dir.isDirectory) continue
+            val children = dir.listFiles()?.filter { showHidden || !it.name.startsWith(".") } ?: emptyList()
+            val filesOnly = children.filter { it.isFile }
+            gathered.addAll(filesOnly.sortedByDescending { it.lastModified() }.take(30))
+            val preview = filesOnly
+                .filter { classify(it) == FileKind.IMAGE }
+                .maxByOrNull { it.lastModified() }
+                ?.absolutePath
+            val count = children.size
+            val totalSize = filesOnly.sumOf { it.length() }
+            val sub = if (count == 0) "Empty folder" else "$count items · ${formatSize(totalSize)}"
+            builtCollections.add(
+                CollectionCard(
+                    title = title,
+                    subtitle = sub,
+                    path = dir.absolutePath,
+                    kind = meta.first,
+                    containerColor = meta.second.first,
+                    accentColor = meta.second.second,
+                    previewPath = preview,
+                )
+            )
+        }
+        // Also scan top-level Pictures / Music if few files found
+        for (extra in listOf("Pictures", "Music")) {
+            val d = File(rootDir, extra)
+            if (d.exists() && d.isDirectory) {
+                d.listFiles()?.filter { it.isFile && (showHidden || !it.name.startsWith(".")) }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.take(20)
+                    ?.let { gathered.addAll(it) }
+            }
+        }
+        val items = gathered
+            .distinctBy { it.absolutePath }
+            .sortedByDescending { it.lastModified() }
+            .take(40)
+            .map { toFileItem(it) }
+
+        recentFiles.clear()
+        recentFiles.addAll(items)
+        collections.clear()
+        if (builtCollections.isNotEmpty()) {
+            collections.addAll(builtCollections)
+        } else {
+            buildFallbackCollections()
+        }
+    }
+
+    private fun buildFallbackCollections() {
+        collections.addAll(
+            listOf(
+                CollectionCard("Camera", "Photos & captures", File(rootDir, "DCIM/Camera").absolutePath, FileKind.IMAGE, 0xFF27402CL, 0xFFB5E892L),
+                CollectionCard("Downloads", "Saved files & docs", File(rootDir, "Download").absolutePath, FileKind.DOC, 0xFF453D28L, 0xFFFFD580L),
+                CollectionCard("Videos", "Clips & recordings", File(rootDir, "Movies").absolutePath, FileKind.VIDEO, 0xFF4A2F38L, 0xFFFFB3C6L),
+            )
+        )
+    }
+
+    fun listDirectory(dir: File): List<FileItem> {
+        val raw = try {
+            dir.listFiles()?.toList() ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val filtered = raw.filter { showHidden || !it.name.startsWith(".") }.map { toFileItem(it) }
+        val sorted = when (sortOrder) {
+            SortOrder.NAME -> filtered.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase(Locale.ROOT) })
+            SortOrder.DATE -> filtered.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenByDescending { it.lastModified })
+            SortOrder.SIZE -> filtered.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenByDescending { it.size })
+            SortOrder.TYPE -> filtered.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenBy { it.extension }.thenBy { it.name.lowercase(Locale.ROOT) })
+        }
+        return if (sortAscending) {
+            val dirs = sorted.filter { it.isDirectory }.let { if (sortOrder == SortOrder.NAME) it else it.reversed() }
+            val files = sorted.filter { !it.isDirectory }.let { if (sortOrder == SortOrder.NAME) it else it.reversed() }
+            dirs + files
+        } else sorted
+    }
+
+    fun toFileItem(f: File): FileItem {
+        val isDir = f.isDirectory
+        val count = if (isDir) {
+            try { f.list()?.size ?: 0 } catch (_: Exception) { 0 }
+        } else 0
+        return FileItem(
+            path = f.absolutePath,
+            name = f.name,
+            isDirectory = isDir,
+            size = if (isDir) 0L else f.length(),
+            lastModified = f.lastModified(),
+            childCount = count,
+            kind = classify(f),
+        )
+    }
+
+    fun classify(f: File): FileKind {
+        if (f.isDirectory) return FileKind.FOLDER
+        return when (f.extension.lowercase(Locale.ROOT)) {
+            "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif" -> FileKind.IMAGE
+            "mp4", "mkv", "webm", "mov", "avi", "3gp", "m4v" -> FileKind.VIDEO
+            "mp3", "m4a", "wav", "ogg", "flac", "aac", "opus" -> FileKind.AUDIO
+            "pdf" -> FileKind.PDF
+            "doc", "docx", "txt", "md", "rtf", "xls", "xlsx", "csv", "ppt", "pptx", "json", "xml" -> FileKind.DOC
+            "zip", "rar", "7z", "tar", "gz", "bz2" -> FileKind.ARCHIVE
+            "apk", "apks", "xapk" -> FileKind.APK
+            "kt", "java", "py", "js", "ts", "html", "css", "c", "cpp", "rs", "go", "sh" -> FileKind.CODE
+            else -> FileKind.OTHER
+        }
+    }
+
+    fun matchesCategory(item: FileItem, category: FilterCategory): Boolean = when (category) {
+        FilterCategory.ALL -> true
+        FilterCategory.IMAGES -> item.kind == FileKind.IMAGE
+        FilterCategory.VIDEOS -> item.kind == FileKind.VIDEO
+        FilterCategory.DOCS -> item.kind == FileKind.PDF || item.kind == FileKind.DOC || item.kind == FileKind.CODE
+    }
+
+    fun formatSize(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) return String.format(Locale.ROOT, "%.1f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024.0) return String.format(Locale.ROOT, "%.1f MB", mb)
+        val gb = mb / 1024.0
+        return String.format(Locale.ROOT, "%.1f GB", gb)
+    }
+
+    fun formatStorageGB(bytes: Long): String {
+        val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+        return if (gb >= 100) String.format(Locale.ROOT, "%.0f", gb) else String.format(Locale.ROOT, "%.1f", gb)
+    }
+
+    // ---- Starred
+    fun isStarred(path: String): Boolean = starredPaths.contains(path)
+
+    fun toggleStar(path: String) {
+        if (starredPaths.contains(path)) starredPaths.remove(path) else starredPaths.add(0, path)
+        saveStarred()
+    }
+
+    private fun saveStarred() {
+        prefs.edit().putString("starred", JSONArray(starredPaths.toList()).toString()).apply()
+    }
+
+    private fun loadStarred() {
+        starredPaths.clear()
+        try {
+            val arr = JSONArray(prefs.getString("starred", "[]"))
+            for (i in 0 until arr.length()) starredPaths.add(arr.getString(i))
+        } catch (_: Exception) {}
+    }
+
+    // ---- Bin / Trash
+    fun moveToBin(item: FileItem): Boolean {
+        val src = item.file
+        if (!src.exists()) return false
+        val id = UUID.randomUUID().toString()
+        val dest = File(binDir, "${id}_${src.name}")
+        return try {
+            val moved = src.renameTo(dest) || run {
+                src.copyRecursively(dest, overwrite = true)
+                src.deleteRecursively()
+            }
+            if (moved) {
+                binItems.add(
+                    0,
+                    BinItem(
+                        id = id,
+                        originalPath = item.path,
+                        binPath = dest.absolutePath,
+                        name = item.name,
+                        isDirectory = item.isDirectory,
+                        size = item.size,
+                        deletedAt = System.currentTimeMillis(),
+                        kind = item.kind,
+                    )
+                )
+                saveBin()
+                starredPaths.remove(item.path)
+                saveStarred()
+                dataVersion++
+            }
+            moved
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun restoreFromBin(item: BinItem): Boolean {
+        val src = File(item.binPath)
+        if (!src.exists()) return false
+        var dest = File(item.originalPath)
+        dest.parentFile?.mkdirs()
+        if (dest.exists()) {
+            val base = dest.nameWithoutExtension
+            val ext = dest.extension.let { if (it.isEmpty()) "" else ".$it" }
+            dest = File(dest.parentFile, "${base}_restored$ext")
+        }
+        return try {
+            val restored = src.renameTo(dest) || run {
+                src.copyRecursively(dest, overwrite = true)
+                src.deleteRecursively()
+            }
+            if (restored) {
+                binItems.removeAll { it.id == item.id }
+                saveBin()
+                dataVersion++
+            }
+            restored
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun deletePermanently(item: BinItem) {
+        try { File(item.binPath).deleteRecursively() } catch (_: Exception) {}
+        binItems.removeAll { it.id == item.id }
+        saveBin()
+        dataVersion++
+    }
+
+    fun emptyBin() {
+        binItems.forEach { try { File(it.binPath).deleteRecursively() } catch (_: Exception) {} }
+        binItems.clear()
+        saveBin()
+        dataVersion++
+    }
+
+    private fun saveBin() {
+        val arr = JSONArray()
+        for (b in binItems) {
+            arr.put(
+                JSONObject()
+                    .put("id", b.id)
+                    .put("orig", b.originalPath)
+                    .put("bin", b.binPath)
+                    .put("name", b.name)
+                    .put("dir", b.isDirectory)
+                    .put("size", b.size)
+                    .put("at", b.deletedAt)
+                    .put("kind", b.kind.name)
+            )
+        }
+        prefs.edit().putString("bin", arr.toString()).apply()
+    }
+
+    private fun loadBin() {
+        binItems.clear()
+        try {
+            val arr = JSONArray(prefs.getString("bin", "[]"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val binFile = File(o.getString("bin"))
+                if (!binFile.exists()) continue
+                binItems.add(
+                    BinItem(
+                        id = o.getString("id"),
+                        originalPath = o.getString("orig"),
+                        binPath = o.getString("bin"),
+                        name = o.getString("name"),
+                        isDirectory = o.optBoolean("dir", false),
+                        size = o.optLong("size", 0L),
+                        deletedAt = o.optLong("at", 0L),
+                        kind = runCatching { FileKind.valueOf(o.getString("kind")) }.getOrDefault(FileKind.OTHER),
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+    }
+
+    // ---- File operations
+    fun createFolder(parent: File, name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty()) return false
+        val target = File(parent, clean)
+        val ok = !target.exists() && target.mkdirs()
+        if (ok) dataVersion++
+        return ok
+    }
+
+    fun createTextFile(parent: File, name: String, content: String = ""): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty()) return false
+        val target = File(parent, clean)
+        if (target.exists()) return false
+        return try {
+            target.writeText(content)
+            dataVersion++
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun rename(item: FileItem, newName: String): Boolean {
+        val clean = newName.trim()
+        if (clean.isEmpty() || clean == item.name) return false
+        val target = File(item.file.parentFile, clean)
+        if (target.exists()) return false
+        val ok = item.file.renameTo(target)
+        if (ok) {
+            val idx = starredPaths.indexOf(item.path)
+            if (idx >= 0) {
+                starredPaths[idx] = target.absolutePath
+                saveStarred()
+            }
+            dataVersion++
+        }
+        return ok
+    }
+
+    fun pasteClipboard(targetDir: File): Int {
+        var count = 0
+        for (srcPath in clipboardPaths.toList()) {
+            val src = File(srcPath)
+            if (!src.exists()) continue
+            var dest = File(targetDir, src.name)
+            if (dest.exists()) {
+                val base = dest.nameWithoutExtension
+                val ext = dest.extension.let { if (it.isEmpty()) "" else ".$it" }
+                dest = File(targetDir, "${base}_copy$ext")
+            }
+            try {
+                val ok = if (clipboardIsMove) {
+                    src.renameTo(dest) || run { src.copyRecursively(dest, overwrite = true); src.deleteRecursively() }
+                } else {
+                    src.copyRecursively(dest, overwrite = true)
+                }
+                if (ok) count++
+            } catch (_: Exception) {}
+        }
+        if (clipboardIsMove) clipboardPaths.clear()
+        dataVersion++
+        return count
+    }
+
+    fun importUri(ctx: Context, uri: Uri, targetDir: File): Boolean {
+        return try {
+            var name = "imported_file"
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) name = c.getString(0) ?: name
+            }
+            var dest = File(targetDir, name)
+            if (dest.exists()) {
+                dest = File(targetDir, "${dest.nameWithoutExtension}_${System.currentTimeMillis() % 1000}.${dest.extension}")
+            }
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            }
+            dataVersion++
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // ---- Junk cleaner (safe: .tmp, .log, .cache, empty files in Download/.thumbnails)
+    fun scanJunk(): JunkReport {
+        val found = mutableListOf<File>()
+        val targets = listOf(
+            File(rootDir, "Download"),
+            File(rootDir, "DCIM/.thumbnails"),
+            File(rootDir, "Pictures/.thumbnails"),
+            app.cacheDir,
+        )
+        for (dir in targets) {
+            if (!dir.exists()) continue
+            val isThumb = dir.name == ".thumbnails" || dir == app.cacheDir
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile) {
+                    val ext = f.extension.lowercase(Locale.ROOT)
+                    if (isThumb || ext in setOf("tmp", "temp", "log", "bak") || f.length() == 0L) {
+                        found.add(f)
+                    }
+                }
+            }
+        }
+        return JunkReport(found, found.sumOf { it.length() })
+    }
+
+    fun cleanJunk(report: JunkReport): Long {
+        var freed = 0L
+        for (f in report.files) {
+            val len = f.length()
+            if (runCatching { f.delete() }.getOrDefault(false)) freed += len
+        }
+        lastJunkFreed = freed
+        refreshStorage()
+        dataVersion++
+        return freed
+    }
+
+    // ---- External open / share / clipboard
+    fun mimeFor(file: File): String {
+        val ext = file.extension.lowercase(Locale.ROOT)
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+    }
+
+    fun openFile(ctx: Context, item: FileItem) {
+        if (item.isDirectory) return
+        try {
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", item.file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeFor(item.file))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(intent, "Open ${item.name}"))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(ctx, "No app available to open this file", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(ctx, "Couldn't open file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun shareFile(ctx: Context, item: FileItem) {
+        try {
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", item.file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeFor(item.file)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(intent, "Share ${item.name}"))
+        } catch (_: Exception) {
+            Toast.makeText(ctx, "Couldn't share file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun copyPath(ctx: Context, path: String) {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Path", path))
+        Toast.makeText(ctx, "Path copied", Toast.LENGTH_SHORT).show()
+    }
+
+    fun loadThumbnail(path: String): Bitmap? {
+        thumbCache.get(path)?.let { return it }
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 220) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(path, opts)?.also { thumbCache.put(path, it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

@@ -1,0 +1,2 @@
+-keep class com.flux.files.** { *; }
+-dontwarn android.os.storage.**
