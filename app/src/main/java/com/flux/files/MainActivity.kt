@@ -106,8 +106,24 @@ private fun FluxFilesRoot(resumeTick: Int) {
         2 -> starredState
         else -> binState
     }
-    val fabExpanded by remember(activeListState) {
-        derivedStateOf { activeListState.firstVisibleItemIndex == 0 && activeListState.firstVisibleItemScrollOffset < 80 }
+    // Expand FAB immediately when scrolling up, collapse immediately when scrolling down
+    var fabExpanded by remember { mutableStateOf(true) }
+    var prevIndex by remember(selectedTab) { mutableIntStateOf(0) }
+    var prevOffset by remember(selectedTab) { mutableIntStateOf(0) }
+    LaunchedEffect(activeListState, selectedTab) {
+        fabExpanded = true
+        prevIndex = activeListState.firstVisibleItemIndex
+        prevOffset = activeListState.firstVisibleItemScrollOffset
+        androidx.compose.runtime.snapshotFlow {
+            activeListState.firstVisibleItemIndex to activeListState.firstVisibleItemScrollOffset
+        }.collect { (idx, off) ->
+            val scrollingDown = idx > prevIndex || (idx == prevIndex && off > prevOffset + 6)
+            val scrollingUp = idx < prevIndex || (idx == prevIndex && off < prevOffset - 6)
+            if (scrollingDown) fabExpanded = false
+            else if (scrollingUp || (idx == 0 && off == 0)) fabExpanded = true
+            prevIndex = idx
+            prevOffset = off
+        }
     }
 
     val refreshAll: () -> Unit = {

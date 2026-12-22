@@ -1,7 +1,18 @@
 package com.flux.files.ui.components
 
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -277,7 +288,17 @@ fun SettingsSheet(
     onDismiss: () -> Unit,
 ) {
     val themes = listOf("System", "Dark", "Light", "AMOLED")
+    val ctx = LocalContext.current
     var initials by remember { mutableStateOf(FileRepo.profileInitials) }
+    var profileBmp by remember(FileRepo.profilePhotoVersion) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(FileRepo.profilePhotoVersion) {
+        profileBmp = withContext(Dispatchers.IO) { FileRepo.loadProfileBitmap() }
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            FileRepo.saveProfilePhoto(ctx, uri)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -292,6 +313,58 @@ fun SettingsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             FluxText("Flux Files settings", size = 22, weight = FontWeight.ExtraBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(SurfHigh)
+                        .border(2.dp, Pri, CircleShape)
+                        .clickable { photoPicker.launch("image/*") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val bmp = profileBmp
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Profile photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        FluxText(FileRepo.profileInitials, size = 20, weight = FontWeight.ExtraBold)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FluxText("Profile picture", size = 15, weight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Pri)
+                                .clickable { photoPicker.launch("image/*") }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            FluxText("Choose photo", size = 12, color = OnPri, weight = FontWeight.Bold)
+                        }
+                        if (profileBmp != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(SurfHigh)
+                                    .clickable { FileRepo.removeProfilePhoto() }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                FluxText("Remove", size = 12, color = Ink, weight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
             FluxText("Theme", size = 14, color = Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 themes.forEachIndexed { idx, name ->

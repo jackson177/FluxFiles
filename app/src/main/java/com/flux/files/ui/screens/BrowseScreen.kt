@@ -34,10 +34,17 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,8 +86,25 @@ fun BrowseScreen(
 ) {
     val ctx = LocalContext.current
     val rootPath = FileRepo.rootDir.absolutePath
-    val items = remember(currentDir.absolutePath, FileRepo.dataVersion, FileRepo.showHidden, FileRepo.sortOrder, FileRepo.sortAscending, hasPermission) {
-        if (hasPermission) FileRepo.listDirectory(currentDir) else emptyList()
+    var items by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(
+        currentDir.absolutePath,
+        FileRepo.dataVersion,
+        FileRepo.showHidden,
+        FileRepo.sortOrder,
+        FileRepo.sortAscending,
+        hasPermission,
+    ) {
+        if (!hasPermission) {
+            items = emptyList()
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        items = withContext(Dispatchers.IO) { FileRepo.listDirectory(currentDir) }
+        loading = false
     }
 
     val crumbs = remember(currentDir.absolutePath) {
@@ -216,6 +240,10 @@ fun BrowseScreen(
                 ) {
                     FluxText("Grant permission", size = 14, color = OnPri, weight = FontWeight.Bold)
                 }
+            }
+        } else if (loading && items.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Pri, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
             }
         } else if (items.isEmpty()) {
             Column(

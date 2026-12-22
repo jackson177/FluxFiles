@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -59,13 +60,17 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -90,9 +95,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline as ComposeOutline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -105,9 +113,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
 import com.flux.files.R
 import com.flux.files.data.CollectionCard
 import com.flux.files.data.FileItem
@@ -202,6 +213,10 @@ fun FluxFilesHeader(
         if (trailingAction != null) {
             trailingAction()
         }
+        var profileBmp by remember(FileRepo.profilePhotoVersion) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(FileRepo.profilePhotoVersion) {
+            profileBmp = withContext(Dispatchers.IO) { FileRepo.loadProfileBitmap() }
+        }
         Box(
             modifier = Modifier
                 .size(42.dp)
@@ -211,12 +226,22 @@ fun FluxFilesHeader(
                 .clickable(onClick = onProfileClick),
             contentAlignment = Alignment.Center,
         ) {
-            FluxText(
-                text = FileRepo.profileInitials,
-                size = 16,
-                color = OnSecBox,
-                weight = FontWeight.ExtraBold,
-            )
+            val bmp = profileBmp
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Profile photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                FluxText(
+                    text = FileRepo.profileInitials,
+                    size = 16,
+                    color = OnSecBox,
+                    weight = FontWeight.ExtraBold,
+                )
+            }
         }
     }
 }
@@ -307,26 +332,36 @@ fun ConnectedSegments(
         labels.forEachIndexed { i, label ->
             val active = i == selectedIndex
             val flex by animateFloatAsState(
-                targetValue = if (active) 1.28f else 1f,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                targetValue = if (active) 1.22f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                 label = "segFlex",
             )
-            val cornerStart by animateDpAsState(
-                targetValue = if (active || i == 0) 24.dp else 8.dp,
-                animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
-                label = "segCS",
+            // Keep connected MD3E shape: 24dp only on outer ends, crisp 8dp inner corners even when selected
+            val cornerStart = if (i == 0) 24.dp else 8.dp
+            val cornerEnd = if (i == labels.lastIndex) 24.dp else 8.dp
+            val bg by animateColorAsState(
+                if (active) Pri else SurfHighest,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                label = "segBg",
             )
-            val cornerEnd by animateDpAsState(
-                targetValue = if (active || i == labels.lastIndex) 24.dp else 8.dp,
-                animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
-                label = "segCE",
+            val fg by animateColorAsState(
+                if (active) OnPri else Ink,
+                animationSpec = tween(180),
+                label = "segFg",
             )
-            val bg by animateColorAsState(if (active) Pri else SurfHighest, tween(220), label = "segBg")
-            val fg by animateColorAsState(if (active) OnPri else Ink, tween(220), label = "segFg")
+            val scale by animateFloatAsState(
+                targetValue = if (active) 1f else 0.98f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                label = "segScale",
+            )
             Box(
                 modifier = Modifier
                     .weight(flex)
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .clip(RoundedCornerShape(topStart = cornerStart, bottomStart = cornerStart, topEnd = cornerEnd, bottomEnd = cornerEnd))
                     .background(bg)
                     .clickable { onSelect(i) },
@@ -347,8 +382,8 @@ fun HeroCarousel(
 ) {
     if (cards.isEmpty()) return
     val safeIndex = selectedIndex.coerceIn(0, cards.lastIndex)
-    val nextIndex = (safeIndex + 1) % cards.size
-    var dragAccum by remember { mutableFloatStateOf(0f) }
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BoxWithConstraints(
@@ -356,54 +391,85 @@ fun HeroCarousel(
                 .fillMaxWidth()
                 .height(176.dp)
                 .pointerInput(cards.size, safeIndex) {
+                    val widthPx = size.width.toFloat().coerceAtLeast(1f)
                     detectHorizontalDragGestures(
-                        onDragStart = { dragAccum = 0f },
-                        onHorizontalDrag = { _, delta -> dragAccum += delta },
+                        onDragStart = {
+                            isDragging = true
+                            dragPx = 0f
+                        },
+                        onHorizontalDrag = { _, delta ->
+                            val next = dragPx + delta
+                            // Clamp at first and last card (no infinite scroll)
+                            dragPx = when {
+                                safeIndex == 0 && next > 0f -> next * 0.15f
+                                safeIndex == cards.lastIndex && next < 0f -> next * 0.15f
+                                else -> next.coerceIn(-widthPx * 0.9f, widthPx * 0.9f)
+                            }
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            dragPx = 0f
+                        },
                         onDragEnd = {
-                            if (dragAccum < -60f) onSelect((safeIndex + 1) % cards.size)
-                            else if (dragAccum > 60f) onSelect((safeIndex - 1 + cards.size) % cards.size)
-                            dragAccum = 0f
+                            val threshold = widthPx * 0.18f
+                            when {
+                                dragPx < -threshold && safeIndex < cards.lastIndex -> onSelect(safeIndex + 1)
+                                dragPx > threshold && safeIndex > 0 -> onSelect(safeIndex - 1)
+                            }
+                            isDragging = false
+                            dragPx = 0f
                         },
                     )
                 },
         ) {
             val totalW = maxWidth
             val gap = if (cards.size > 1) 10.dp else 0.dp
-            val peekTarget = if (cards.size > 1) 60.dp else 0.dp
+            val peekW = if (cards.size > 1) 60.dp else 0.dp
+            val activeW = totalW - peekW - gap
+            val swipePx = if (totalW.value > 0f) (dragPx / (totalW.value * androidx.compose.ui.platform.LocalDensity.current.density)).coerceIn(-1f, 1f) else 0f
+
+            // Non-bouncing smooth spring when settling, immediate finger tracking while dragging
+            val position by animateFloatAsState(
+                targetValue = (safeIndex - swipePx).coerceIn(0f, cards.lastIndex.toFloat()),
+                animationSpec = if (isDragging) spring(dampingRatio = 1f, stiffness = 5000f)
+                else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                label = "carouselPos",
+            )
+
             Row(modifier = Modifier.fillMaxSize()) {
                 cards.forEachIndexed { i, card ->
-                    val isActive = i == safeIndex
-                    val isNext = cards.size > 1 && i == nextIndex
-                    val targetW = when {
-                        isActive -> totalW - peekTarget - gap
-                        isNext -> peekTarget
+                    val dist = i - position
+                    val weightFrac = when {
+                        cards.size == 1 -> 1f
+                        dist in -1f..0f -> (1f + dist).coerceIn(0f, 1f) // exiting left or active
+                        dist in 0f..1f -> 1f // active or peeking next
+                        dist in 1f..2f -> (2f - dist).coerceIn(0f, 1f) // entering as peek
+                        else -> 0f
+                    }
+                    val cardW = when {
+                        cards.size == 1 -> totalW
+                        dist <= 0f -> activeW * (1f + dist).coerceIn(0f, 1f)
+                        dist <= 1f -> activeW * (1f - dist) + peekW * dist
+                        dist <= 2f -> peekW * (2f - dist)
                         else -> 0.dp
                     }
-                    val animW by animateDpAsState(
-                        targetValue = targetW,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-                        label = "cardW",
-                    )
-                    val animR by animateDpAsState(
-                        targetValue = if (isNext) 30.dp else 32.dp,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
-                        label = "cardR",
-                    )
-                    val textAlpha by animateFloatAsState(
-                        targetValue = if (isActive) 1f else 0f,
-                        animationSpec = tween(220),
-                        label = "cardA",
-                    )
-                    if (animW > 2.dp) {
+                    val gapAfter = if (cardW > 2.dp && i < cards.lastIndex && weightFrac > 0.05f) {
+                        gap * (if (dist in -1f..1f) 1f else (2f - dist).coerceIn(0f, 1f))
+                    } else 0.dp
+                    val textAlpha = (1f - kotlin.math.abs(dist) * 1.45f).coerceIn(0f, 1f)
+                    val corner = if (dist > 0.5f) 30.dp else 32.dp
+
+                    if (cardW > 2.dp) {
                         CollectionCardView(
                             card = card,
+                            index = i,
                             modifier = Modifier
-                                .width(animW)
+                                .width(cardW)
                                 .fillMaxHeight()
-                                .padding(end = if (isActive && cards.size > 1) gap else 0.dp),
-                            corner = animR,
+                                .padding(end = gapAfter),
+                            corner = corner,
                             contentAlpha = textAlpha,
-                            onClick = { if (isActive) onOpen(card) else onSelect(i) },
+                            onClick = { if (i == safeIndex) onOpen(card) else onSelect(i) },
                         )
                     }
                 }
@@ -419,10 +485,10 @@ fun HeroCarousel(
                     val active = i == safeIndex
                     val w by animateDpAsState(
                         targetValue = if (active) 24.dp else 6.dp,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
                         label = "dotW",
                     )
-                    val c by animateColorAsState(if (active) Pri else Outline, tween(200), label = "dotC")
+                    val c by animateColorAsState(if (active) Pri else Outline, tween(180), label = "dotC")
                     Box(
                         modifier = Modifier
                             .width(w)
@@ -437,15 +503,53 @@ fun HeroCarousel(
     }
 }
 
+private fun md3eBadgeShape(index: Int): Shape = when (index % 5) {
+    0 -> CloverBadgeShape(lobes = 8, depth = 0.14f)   // Camera — scalloped flower
+    1 -> CloverBadgeShape(lobes = 4, depth = 0.10f)   // Downloads — soft clover
+    2 -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 18.dp) // Screenshots — expressive teardrop
+    3 -> CloverBadgeShape(lobes = 6, depth = 0.13f)   // Movies — 6-lobe cookie
+    else -> RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 16.dp) // Documents — leaf pill
+}
+
+private class CloverBadgeShape(private val lobes: Int, private val depth: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): ComposeOutline {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val baseR = minOf(cx, cy) * (1f - depth * 0.5f)
+        val path = Path()
+        val steps = 72
+        for (s in 0..steps) {
+            val angle = (s.toFloat() / steps) * (2f * PI.toFloat())
+            val r = baseR * (1f + depth * 0.55f * cos(lobes * angle))
+            val x = cx + r * cos(angle)
+            val y = cy + r * sin(angle)
+            if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return ComposeOutline.Generic(path)
+    }
+}
+
+private fun collectionIcon(card: CollectionCard): ImageVector = when (card.title.lowercase(Locale.ROOT)) {
+    "camera" -> Icons.Rounded.PhotoLibrary
+    "downloads" -> Icons.Rounded.Download
+    "screenshots" -> Icons.Rounded.Screenshot
+    "movies", "videos" -> Icons.Rounded.Movie
+    "documents" -> Icons.Rounded.Article
+    else -> kindIcon(card.kind)
+}
+
 @Composable
 private fun CollectionCardView(
     card: CollectionCard,
+    index: Int,
     modifier: Modifier,
     corner: Dp,
     contentAlpha: Float,
     onClick: () -> Unit,
 ) {
     val thumb = rememberAsyncThumbnail(card.previewPath)
+    val badgeShape = remember(index) { md3eBadgeShape(index) }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
@@ -457,7 +561,7 @@ private fun CollectionCardView(
                 bitmap = thumb.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().alpha(0.52f),
+                modifier = Modifier.fillMaxSize().alpha(0.56f),
             )
             Box(
                 modifier = Modifier
@@ -471,17 +575,17 @@ private fun CollectionCardView(
         }
         Box(
             modifier = Modifier
-                .padding(top = 18.dp, start = 14.dp)
-                .size(32.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .padding(top = 14.dp, start = 14.dp)
+                .size(38.dp)
+                .clip(badgeShape)
                 .background(Color(card.accentColor)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = kindIcon(card.kind),
+                imageVector = collectionIcon(card),
                 contentDescription = null,
-                tint = Color(0xFF1A1D21),
-                modifier = Modifier.size(18.dp),
+                tint = Color(0xFF14181F),
+                modifier = Modifier.size(20.dp),
             )
         }
         Column(
@@ -502,24 +606,28 @@ fun WavyStorageCard(
     autoClean: Boolean,
     cleanedLabel: String,
     isCleaned: Boolean,
+    isScanning: Boolean = false,
     onAutoCleanChange: (Boolean) -> Unit,
     onCleanClick: () -> Unit,
 ) {
     val usedLabel = "${FileRepo.formatStorageGB(stats.usedBytes)} of ${FileRepo.formatStorageGB(stats.totalBytes)} GB used"
     val animFrac by animateFloatAsState(
         targetValue = stats.fraction.coerceIn(0.08f, 0.96f),
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
         label = "storageFrac",
     )
-    val btnCorner by animateDpAsState(if (isCleaned) 12.dp else 20.dp, spring(0.7f, 400f), label = "cleanR")
+    val btnCorner by animateDpAsState(if (isCleaned) 12.dp else 20.dp, spring(Spring.DampingRatioNoBouncy, 400f), label = "cleanR")
 
-    val inf = rememberInfiniteTransition(label = "wave")
-    val phase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
-        label = "wavePhase",
-    )
+    val phase = if (isScanning) {
+        val inf = rememberInfiniteTransition(label = "wave")
+        val p by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = (2 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+            label = "wavePhase",
+        )
+        p
+    } else 0f
     val waveColor = OnPriBox
     val trackColor = OnPriBox.copy(alpha = 0.28f)
 
@@ -552,7 +660,7 @@ fun WavyStorageCard(
                 FluxText(cleanedLabel, size = 14, color = OnPri, weight = FontWeight.Bold)
             }
         }
-        // MD3E animated wavy progress indicator
+        // Google MD3E wavy progress indicator: wide gentle wavelength, static unless actively scanning
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -562,8 +670,9 @@ fun WavyStorageCard(
             val splitX = size.width * animFrac
             val gap = 8.dp.toPx()
             val path = Path()
-            val amp = 3.6.dp.toPx()
-            val freq = 0.14f
+            val wavelengthPx = 38.dp.toPx()
+            val amp = 2.6.dp.toPx()
+            val freq = (2f * PI.toFloat()) / wavelengthPx
             var x = 2f
             path.moveTo(x, midY + sin(x * freq + phase) * amp)
             while (x < splitX) {
@@ -674,7 +783,8 @@ fun GroupedFileRow(
     val badgeColor = kindBadgeColor(item.kind)
     val meta = remember(item.path, item.size, item.lastModified, item.childCount) {
         if (item.isDirectory) {
-            "${item.childCount} items · ${formatShortDate(item.lastModified)}"
+            if (item.childCount >= 0) "${item.childCount} items · ${formatShortDate(item.lastModified)}"
+            else "Folder · ${formatShortDate(item.lastModified)}"
         } else {
             "${FileRepo.formatSize(item.size)} · ${formatShortDate(item.lastModified)}"
         }

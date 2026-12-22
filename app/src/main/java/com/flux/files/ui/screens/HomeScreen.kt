@@ -74,6 +74,7 @@ fun HomeScreen(
     var selectedSeg by remember { mutableIntStateOf(0) }
     var selectedCard by remember { mutableIntStateOf(0) }
     var cleanedState by remember { mutableStateOf(false) }
+    var isScanning by remember { mutableStateOf(false) }
     var cleanLabel by remember { mutableStateOf("Clean up") }
 
     val category = FilterCategory.entries[selectedSeg]
@@ -155,6 +156,7 @@ fun HomeScreen(
                     autoClean = FileRepo.autoClean,
                     cleanedLabel = cleanLabel,
                     isCleaned = cleanedState,
+                    isScanning = isScanning,
                     onAutoCleanChange = {
                         FileRepo.autoClean = it
                         FileRepo.savePrefs()
@@ -165,6 +167,7 @@ fun HomeScreen(
                             return@WavyStorageCard
                         }
                         scope.launch {
+                            isScanning = true
                             cleanLabel = "Scanning…"
                             val report = withContext(Dispatchers.IO) { FileRepo.scanJunk() }
                             if (report.files.isEmpty()) {
@@ -178,6 +181,7 @@ fun HomeScreen(
                                 cleanLabel = "Cleaned"
                                 Toast.makeText(ctx, "Freed ${FileRepo.formatSize(freed)}", Toast.LENGTH_SHORT).show()
                             }
+                            isScanning = false
                         }
                     },
                 )
@@ -219,21 +223,19 @@ fun HomeScreen(
                     }
                 }
             } else {
-                itemsIndexed(
-                    items = filteredFiles,
-                    key = { _, item -> item.path },
-                ) { index, item ->
-                    GroupedFileRow(
-                        item = item,
-                        index = index,
-                        totalCount = filteredFiles.size,
-                        isStarred = FileRepo.isStarred(item.path),
-                        onClick = { onFileClick(item) },
-                        onToggleStar = { FileRepo.toggleStar(item.path) },
-                        onMoreClick = { onFileMore(item) },
-                    )
-                    if (index < filteredFiles.lastIndex) {
-                        Spacer(Modifier.height(0.dp))
+                item(key = "recentGroup") {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        filteredFiles.forEachIndexed { index, item ->
+                            GroupedFileRow(
+                                item = item,
+                                index = index,
+                                totalCount = filteredFiles.size,
+                                isStarred = FileRepo.isStarred(item.path),
+                                onClick = { onFileClick(item) },
+                                onToggleStar = { FileRepo.toggleStar(item.path) },
+                                onMoreClick = { onFileMore(item) },
+                            )
+                        }
                     }
                 }
             }

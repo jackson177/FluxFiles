@@ -41,6 +41,7 @@ object FileRepo {
     var showHidden by mutableStateOf(false)
     var gridView by mutableStateOf(false)
     var profileInitials by mutableStateOf("F")
+    var profilePhotoVersion by mutableIntStateOf(0)
     var sortOrder by mutableStateOf(SortOrder.DATE)
     var sortAscending by mutableStateOf(false)
 
@@ -66,6 +67,38 @@ object FileRepo {
 
     private val binDir: File get() = File(app.filesDir, "flux_bin").apply { mkdirs() }
     val rootDir: File get() = Environment.getExternalStorageDirectory()
+    val profilePhotoFile: File get() = File(app.filesDir, "profile.jpg")
+
+    fun saveProfilePhoto(ctx: Context, uri: Uri): Boolean {
+        return try {
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                val raw = BitmapFactory.decodeStream(input) ?: return false
+                val side = minOf(raw.width, raw.height)
+                val x = (raw.width - side) / 2
+                val y = (raw.height - side) / 2
+                val square = Bitmap.createBitmap(raw, x, y, side, side)
+                val scaled = Bitmap.createScaledBitmap(square, 256, 256, true)
+                FileOutputStream(profilePhotoFile).use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+            }
+            profilePhotoVersion++
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun removeProfilePhoto() {
+        runCatching { profilePhotoFile.delete() }
+        profilePhotoVersion++
+    }
+
+    fun loadProfileBitmap(): Bitmap? {
+        return if (profilePhotoFile.exists()) {
+            runCatching { BitmapFactory.decodeFile(profilePhotoFile.absolutePath) }.getOrNull()
+        } else null
+    }
 
     fun init(ctx: Context) {
         if (::prefs.isInitialized) return
@@ -217,11 +250,11 @@ object FileRepo {
         } else sorted
     }
 
-    fun toFileItem(f: File): FileItem {
+    fun toFileItem(f: File, includeChildCount: Boolean = false): FileItem {
         val isDir = f.isDirectory
-        val count = if (isDir) {
+        val count = if (isDir && includeChildCount) {
             try { f.list()?.size ?: 0 } catch (_: Exception) { 0 }
-        } else 0
+        } else -1
         return FileItem(
             path = f.absolutePath,
             name = f.name,
