@@ -217,30 +217,53 @@ fun FluxFilesHeader(
         LaunchedEffect(FileRepo.profilePhotoVersion) {
             profileBmp = withContext(Dispatchers.IO) { FileRepo.loadProfileBitmap() }
         }
+        val profileInteraction = remember { MutableInteractionSource() }
+        val profilePressed by profileInteraction.collectIsPressedAsState()
+        val profileScale by animateFloatAsState(
+            targetValue = if (profilePressed) 0.92f else 1f,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+            label = "profileScale",
+        )
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(44.dp)
+                .graphicsLayer {
+                    scaleX = profileScale
+                    scaleY = profileScale
+                }
                 .clip(CircleShape)
-                .background(SecBox)
                 .border(2.dp, Pri, CircleShape)
-                .clickable(onClick = onProfileClick),
+                .clickable(
+                    interactionSource = profileInteraction,
+                    indication = null,
+                    onClick = onProfileClick,
+                )
+                .padding(5.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val bmp = profileBmp
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Profile photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                FluxText(
-                    text = FileRepo.profileInitials,
-                    size = 16,
-                    color = OnSecBox,
-                    weight = FontWeight.ExtraBold,
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(SecBox),
+                contentAlignment = Alignment.Center,
+            ) {
+                val bmp = profileBmp
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Profile photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    FluxText(
+                        text = FileRepo.profileInitials,
+                        size = 15,
+                        color = OnSecBox,
+                        weight = FontWeight.ExtraBold,
+                    )
+                }
             }
         }
     }
@@ -618,6 +641,7 @@ fun WavyStorageCard(
     cleanedLabel: String,
     isCleaned: Boolean,
     isScanning: Boolean = false,
+    categoryCounts: Map<String, Pair<Int, Long>> = emptyMap(),
     onAutoCleanChange: (Boolean) -> Unit,
     onCleanClick: () -> Unit,
 ) {
@@ -703,6 +727,64 @@ fun WavyStorageCard(
                     strokeWidth = 4.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
+            }
+        }
+        val breakdown = remember(categoryCounts) {
+            listOf(
+                Triple("Images", Color(0xFFB5E892), categoryCounts["Images"]?.second ?: 0L),
+                Triple("Videos", Color(0xFFFFB3C6), categoryCounts["Videos"]?.second ?: 0L),
+                Triple("Audio", Color(0xFFD9C2FF), categoryCounts["Audio"]?.second ?: 0L),
+                Triple("Docs", Color(0xFFFFD580), categoryCounts["Docs"]?.second ?: 0L),
+                Triple("Archives", Color(0xFFFFC99F), categoryCounts["Archives"]?.second ?: 0L),
+                Triple("APKs", Color(0xFFA8E6CF), categoryCounts["APKs"]?.second ?: 0L),
+            ).filter { it.third > 0L }
+        }
+        val breakdownTotal = remember(breakdown) { breakdown.sumOf { it.third } }
+        if (breakdown.isNotEmpty() && breakdownTotal > 0L) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(trackColor),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    breakdown.forEach { (_, color, bytes) ->
+                        val w = (bytes.toFloat() / breakdownTotal.toFloat()).coerceAtLeast(0.03f)
+                        Box(
+                            modifier = Modifier
+                                .weight(w)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(color),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    breakdown.take(4).forEach { (label, color, _) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(color),
+                            )
+                            FluxText(
+                                text = label,
+                                size = 11,
+                                color = OnPriBox.copy(alpha = 0.80f),
+                                weight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
             }
         }
         Row(
@@ -801,13 +883,31 @@ fun GroupedFileRow(
         }
     }
 
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "rowScale",
+    )
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(68.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(topStart = topR, topEnd = topR, bottomStart = botR, bottomEnd = botR))
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+            ) {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -866,6 +966,7 @@ fun FluxNavBar(
     )
     // Official Google Material 3 NavigationBar spec:
     // 80dp height, 64x32dp active indicator pill, 24dp icon, 4dp gap, 12sp/16sp label
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Surface(
         color = NavBg,
         modifier = Modifier.fillMaxWidth(),
@@ -901,7 +1002,10 @@ fun FluxNavBar(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                        ) { onSelect(i) },
+                        ) {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            onSelect(i)
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {

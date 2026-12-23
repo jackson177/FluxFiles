@@ -9,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object AiHelper {
-    const val DEFAULT_MODEL = "gemini-2.0-flash"
+    const val DEFAULT_MODEL = "gemini-2.5-flash"
 
     fun ask(apiKey: String, model: String, prompt: String): Result<String> {
         val key = apiKey.trim()

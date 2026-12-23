@@ -176,6 +176,7 @@ fun HomeScreen(
                     cleanedLabel = cleanLabel,
                     isCleaned = cleanedState,
                     isScanning = isScanning,
+                    categoryCounts = FileRepo.categoryCounts,
                     onAutoCleanChange = {
                         FileRepo.autoClean = it
                         FileRepo.savePrefs()
