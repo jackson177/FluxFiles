@@ -1,16 +1,18 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="32dp"
     android:height="32dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
-    <!-- Subtle stacked sheet peek -->
-    <path
-        android:fillAlpha="0.42"
-        android:fillColor="#FF000000"
-        android:pathData="M10,12 C10,8.69 12.69,6 16,6 H35 C38.31,6 41,8.69 41,12 V15 H10 Z" />
-    <!-- Sleek slanted Flux-style folder silhouette with clean diagonal negative-space cut -->
-    <path
-        android:fillColor="#FF000000"
-        android:fillType="evenOdd"
-        android:pathData="M5,19 C5,14.58 8.58,11 13,11 H19.2 C21.1,11 22.86,11.96 23.9,13.55 L24.5,14.45 C25.25,15.6 26.52,16.3 27.9,16.3 H38.5 C42.09,16.3 45,19.21 45,22.8 L42.8,35.6 C42.15,39.3 38.94,42 35.18,42 H12.4 C8.31,42 5,38.69 5,34.6 Z M16.5,24.5 C16.5,23.4 17.4,22.5 18.5,22.5 H31.5 C32.6,22.5 33.5,23.4 33.5,24.5 C33.5,25.6 32.6,26.5 31.5,26.5 H18.5 C17.4,26.5 16.5,25.6 16.5,24.5 Z" />
+    android:viewportWidth="136"
+    android:viewportHeight="136">
+    <group
+        android:translateX="-67"
+        android:translateY="-67">
+        <path
+            android:fillColor="#93000000"
+            android:fillType="evenOdd"
+            android:pathData="M122,107 V92 Q122,85 134,85 Q145,85 145,96 V109Z M150,110 V96 Q150,85 159,85 Q168,85 168,96 V111Z M173,111 V96 Q173,85 182,85 Q191,85 191,96 V116Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M72,109 Q72,82 98,82 H109 Q122,82 129,93 L135,102 Q140,110 151,110 H180 Q198,110 198,127 V161 Q198,189 169,189 H101 Q72,189 72,161ZM96,153 H124 A6,6 0 0 1 124,165 H96 A6,6 0 0 1 96,153Z" />
+    </group>
 </vector>
