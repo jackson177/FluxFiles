@@ -338,7 +338,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
 
                 if (selectedTab != 3 && !selecting) {
                     FluxFabMenu(
-                        visible = fabExpanded,
+                        visible = true,
                         expanded = fabExpanded,
                         menuOpen = fabMenuOpen,
                         onToggleMenu = { fabMenuOpen = !fabMenuOpen },

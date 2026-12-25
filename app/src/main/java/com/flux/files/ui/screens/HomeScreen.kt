@@ -238,11 +238,6 @@ fun HomeScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(if (isAi) PriBox else Surf)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isAi) Pri.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.05f),
-                                    shape = CircleShape,
-                                )
                                 .clickable {
                                     when {
                                         target.startsWith("cat:") -> onOpenCategory(target.removePrefix("cat:"))
@@ -290,7 +285,6 @@ fun HomeScreen(
                                             }
                                             .clip(RoundedCornerShape(24.dp))
                                             .background(Surf)
-                                            .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(24.dp))
                                             .clickable(
                                                 interactionSource = tileInteraction,
                                                 indication = androidx.compose.foundation.LocalIndication.current,

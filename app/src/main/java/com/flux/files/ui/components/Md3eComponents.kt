@@ -2,6 +2,7 @@ package com.flux.files.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -581,7 +582,6 @@ private fun CollectionCardView(
                     colors = listOf(Color(card.containerColor), Color(0xFF14161A)),
                 )
             )
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(corner))
             .clickable(
                 interactionSource = cardInteraction,
                 indication = androidx.compose.foundation.LocalIndication.current,
@@ -1048,32 +1048,60 @@ fun ExpandableFab(
                 }
             }
         }
-        val fabW by animateDpAsState(
-            targetValue = if (expanded || menuOpen) 142.dp else 56.dp,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
-            label = "fabW",
+        FluxExtendedFab(expanded = expanded, menuOpen = menuOpen, onClick = onToggleMenu)
+    }
+}
+
+/**
+ * Extended "New file" FAB. Scrolling down collapses it smoothly into a 56dp square with just
+ * the icon; scrolling up stretches it back out. The + turns into an x while the menu is open.
+ */
+@Composable
+fun FluxExtendedFab(
+    expanded: Boolean,
+    menuOpen: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val showLabel = expanded && !menuOpen
+    val rot by animateFloatAsState(
+        targetValue = if (menuOpen) 135f else 0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "fabRot",
+    )
+    val corner by animateDpAsState(
+        targetValue = if (menuOpen) 28.dp else if (showLabel) 20.dp else 18.dp,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+        label = "fabCorner",
+    )
+    val shape = RoundedCornerShape(corner)
+    Row(
+        modifier = modifier
+            .height(56.dp)
+            .shadow(6.dp, shape)
+            .clip(shape)
+            .background(Pri)
+            .clickable(onClick = onClick)
+            .animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Add,
+            contentDescription = if (menuOpen) "Close menu" else "New",
+            tint = OnPri,
+            modifier = Modifier.size(24.dp).rotate(rot),
         )
-        Row(
-            modifier = Modifier
-                .width(fabW)
-                .height(56.dp)
-                .shadow(6.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp))
-                .background(Pri)
-                .clickable(onClick = onToggleMenu)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        AnimatedVisibility(
+            visible = showLabel,
+            enter = fadeIn(tween(160, delayMillis = 60)) + androidx.compose.animation.expandHorizontally(
+                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), expandFrom = Alignment.Start,
+            ),
+            exit = fadeOut(tween(90)) + androidx.compose.animation.shrinkHorizontally(
+                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), shrinkTowards = Alignment.Start,
+            ),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "New",
-                tint = OnPri,
-                modifier = Modifier.size(24.dp).rotate(rot),
-            )
-            if (expanded || menuOpen) {
-                FluxText("New file", size = 15, color = OnPri, weight = FontWeight.Bold)
-            }
+            FluxText("New file", size = 15, color = OnPri, weight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp, end = 4.dp))
         }
     }
 }

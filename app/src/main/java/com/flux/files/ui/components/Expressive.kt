@@ -473,17 +473,15 @@ fun FluxFabMenu(
     modifier: Modifier = Modifier,
 ) {
     if (!FileRepo.m3eFabMenu) {
-        if (visible) {
-            ExpandableFab(
-                expanded = expanded,
-                menuOpen = menuOpen,
-                onToggleMenu = onToggleMenu,
-                onNewFolder = onNewFolder,
-                onNewFile = onNewFile,
-                onImportFile = onImportFile,
-                modifier = modifier,
-            )
-        }
+        ExpandableFab(
+            expanded = expanded,
+            menuOpen = menuOpen,
+            onToggleMenu = onToggleMenu,
+            onNewFolder = onNewFolder,
+            onNewFile = onNewFile,
+            onImportFile = onImportFile,
+            modifier = modifier,
+        )
         return
     }
     val haptic = rememberFluxHaptics()
@@ -491,24 +489,14 @@ fun FluxFabMenu(
         expanded = menuOpen,
         modifier = modifier,
         button = {
-            ToggleFloatingActionButton(
-                checked = menuOpen,
-                onCheckedChange = {
+            FluxExtendedFab(
+                expanded = expanded,
+                menuOpen = menuOpen,
+                onClick = {
                     haptic(HapticFeedbackType.ToggleOn)
                     onToggleMenu()
                 },
-                modifier = Modifier.animateFloatingActionButton(
-                    visible = visible || menuOpen,
-                    alignment = Alignment.BottomEnd,
-                ),
-            ) {
-                val icon = if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add
-                Icon(
-                    icon,
-                    contentDescription = if (menuOpen) "Close menu" else "New",
-                    modifier = Modifier.animateIcon({ checkedProgress }),
-                )
-            }
+            )
         },
     ) {
         val items = listOf(
