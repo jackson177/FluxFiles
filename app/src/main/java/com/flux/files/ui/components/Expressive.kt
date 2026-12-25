@@ -620,3 +620,46 @@ fun PopInVisibility(visible: Boolean, modifier: Modifier = Modifier, content: @C
             androidx.compose.animation.scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.85f),
     ) { content() }
 }
+
+/**
+ * MD3E icon container: a solid tonal MaterialShape with a dark glyph on top.
+ * On press the shape springs a quarter-turn and morphs toward a circle, while the icon stays upright.
+ * With Expressive shapes off it becomes a plain rounded square.
+ */
+@Composable
+fun ExpressiveIconBadge(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    polygon: androidx.graphics.shapes.RoundedPolygon,
+    container: androidx.compose.ui.graphics.Color,
+    pressed: Boolean,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 48.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 24.dp,
+    elevation: androidx.compose.ui.unit.Dp = 0.dp,
+) {
+    val shapesOn = FileRepo.m3eShapes
+    val shape = rememberBadgeShape(polygon, pressed, RoundedCornerShape(size * 0.32f))
+    val rotation by animateFloatAsState(
+        targetValue = if (shapesOn && pressed && FileRepo.m3ePress) 90f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "badgeSpin",
+    )
+    val glyph = androidx.compose.ui.graphics.lerp(container, androidx.compose.ui.graphics.Color.Black, 0.78f)
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    rotationZ = rotation
+                    if (elevation > 0.dp) {
+                        shadowElevation = elevation.toPx()
+                        this.shape = shape
+                        clip = true
+                    }
+                }
+                .clip(shape)
+                .background(container),
+        )
+        Icon(icon, contentDescription = null, tint = glyph, modifier = Modifier.size(iconSize))
+    }
+}

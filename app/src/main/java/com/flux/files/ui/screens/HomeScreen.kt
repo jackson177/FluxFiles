@@ -60,7 +60,10 @@ import androidx.compose.ui.unit.dp
 import com.flux.files.data.FileItem
 import com.flux.files.data.FileRepo
 import com.flux.files.data.FilterCategory
-import com.flux.files.ui.components.rememberBadgeShape
+import com.flux.files.ui.components.ExpressiveIconBadge
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.FolderZip
 import com.flux.files.ui.components.pressScale
 import com.flux.files.ui.components.FluxFilesHeader
 import com.flux.files.ui.components.FluxSearchBar
@@ -260,11 +263,11 @@ fun HomeScreen(
             if (FileRepo.categoryCounts.isNotEmpty()) {
                 item(key = "categories") {
                     val catMeta = listOf(
-                        Triple("Images", Icons.Rounded.PhotoLibrary, Color(0xFFB5E892)),
-                        Triple("Videos", Icons.Rounded.Videocam, Color(0xFFFFB3C6)),
-                        Triple("Audio", Icons.Rounded.AudioFile, Color(0xFFD9C2FF)),
+                        Triple("Images", Icons.Rounded.Image, Color(0xFFB5E892)),
+                        Triple("Videos", Icons.Rounded.PlayArrow, Color(0xFFFFB3C6)),
+                        Triple("Audio", Icons.Rounded.MusicNote, Color(0xFFD9C2FF)),
                         Triple("Docs", Icons.Rounded.Description, Color(0xFFFFD580)),
-                        Triple("Archives", Icons.Rounded.Archive, Color(0xFFFFC99F)),
+                        Triple("Archives", Icons.Rounded.FolderZip, Color(0xFFFFC99F)),
                         Triple("APKs", Icons.Rounded.Android, Color(0xFFA8E6CF)),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,10 +281,6 @@ fun HomeScreen(
                                     val tileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                     val tilePressed by tileInteraction.collectIsPressedAsState()
                                     val tileScale = pressScale(tileInteraction, 0.95f)
-                                    val tileShape = rememberBadgeShape(
-                                        polygon = categoryPolygons[catMeta.indexOfFirst { it.first == label }.coerceAtLeast(0) % categoryPolygons.size],
-                                        pressed = tilePressed,
-                                    )
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
@@ -299,15 +298,14 @@ fun HomeScreen(
                                             .padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(if (FileRepo.m3eShapes) 44.dp else 40.dp)
-                                                .clip(tileShape)
-                                                .background(accent.copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-                                        }
+                                        ExpressiveIconBadge(
+                                            icon = icon,
+                                            polygon = categoryPolygons[catMeta.indexOfFirst { it.first == label }.coerceAtLeast(0) % categoryPolygons.size],
+                                            container = accent,
+                                            pressed = tilePressed,
+                                            size = 48.dp,
+                                            iconSize = 24.dp,
+                                        )
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             FluxText(label, size = 14, weight = FontWeight.Bold)
                                             FluxText(
@@ -382,10 +380,10 @@ fun HomeScreen(
 }
 
 private val categoryPolygons = listOf(
-    androidx.compose.material3.MaterialShapes.Flower,
-    androidx.compose.material3.MaterialShapes.Cookie6Sided,
-    androidx.compose.material3.MaterialShapes.SoftBurst,
-    androidx.compose.material3.MaterialShapes.Pill,
     androidx.compose.material3.MaterialShapes.Cookie9Sided,
+    androidx.compose.material3.MaterialShapes.Cookie4Sided,
+    androidx.compose.material3.MaterialShapes.Sunny,
+    androidx.compose.material3.MaterialShapes.Cookie7Sided,
     androidx.compose.material3.MaterialShapes.Clover4Leaf,
+    androidx.compose.material3.MaterialShapes.Cookie12Sided,
 )

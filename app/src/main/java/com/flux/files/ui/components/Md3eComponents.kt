@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
@@ -539,18 +540,18 @@ fun HeroCarousel(
 
 private val heroPolygons = listOf(
     androidx.compose.material3.MaterialShapes.Cookie9Sided,
-    androidx.compose.material3.MaterialShapes.Clover4Leaf,
+    androidx.compose.material3.MaterialShapes.Cookie7Sided,
     androidx.compose.material3.MaterialShapes.Sunny,
-    androidx.compose.material3.MaterialShapes.Cookie6Sided,
-    androidx.compose.material3.MaterialShapes.Gem,
+    androidx.compose.material3.MaterialShapes.Cookie12Sided,
+    androidx.compose.material3.MaterialShapes.Clover8Leaf,
 )
 
 private fun collectionIcon(card: CollectionCard): ImageVector = when (card.title.lowercase(Locale.ROOT)) {
-    "camera" -> Icons.Rounded.PhotoLibrary
+    "camera" -> Icons.Rounded.PhotoCamera
     "downloads" -> Icons.Rounded.Download
     "screenshots" -> Icons.Rounded.Screenshot
     "movies", "videos" -> Icons.Rounded.Movie
-    "documents" -> Icons.Rounded.Article
+    "documents" -> Icons.Rounded.Description
     else -> kindIcon(card.kind)
 }
 
@@ -608,28 +609,17 @@ private fun CollectionCardView(
                     ),
             )
         }
-        // Frosted badge; uses an Expressive material shape when shapes are on
-        val badgeShape = rememberBadgeShape(
+        // Solid tonal MD3E shape badge with a dark glyph
+        ExpressiveIconBadge(
+            icon = collectionIcon(card),
             polygon = heroPolygons[index % heroPolygons.size],
+            container = accent,
             pressed = cardPressed,
-            fallback = RoundedCornerShape(13.dp),
+            modifier = Modifier.padding(top = 16.dp, start = 16.dp).alpha(contentAlpha),
+            size = 52.dp,
+            iconSize = 26.dp,
+            elevation = 6.dp,
         )
-        Box(
-            modifier = Modifier
-                .padding(top = 14.dp, start = 14.dp)
-                .size(if (FileRepo.m3eShapes) 42.dp else 38.dp)
-                .clip(badgeShape)
-                .background(Color(0x9912151B))
-                .border(1.dp, accent.copy(alpha = 0.45f), badgeShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = collectionIcon(card),
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(20.dp),
-            )
-        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
