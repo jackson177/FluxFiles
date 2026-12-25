@@ -43,7 +43,7 @@ import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Unarchive
-import androidx.compose.material3.CircularProgressIndicator
+import com.flux.files.ui.components.FluxLoading
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -198,7 +198,7 @@ private fun ImageViewerBody(file: File) {
     ) {
         val b = bmp
         if (b == null) {
-            CircularProgressIndicator(color = Pri)
+            FluxLoading()
         } else {
             Image(
                 bitmap = b.asImageBitmap(),
@@ -300,7 +300,7 @@ private fun PdfViewerBody(file: File) {
             } else if (pageCount == 0) {
                 FluxText("Unable to open PDF", color = Muted)
             } else {
-                CircularProgressIndicator(color = Pri)
+                FluxLoading()
             }
         }
         if (pageCount > 0) {
@@ -401,7 +401,7 @@ private fun ZipViewerBody(zipFile: File, onChanged: () -> Unit) {
         )
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Pri)
+                FluxLoading()
             }
         } else if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -533,7 +533,7 @@ private fun TextEditorBody(item: FileItem, isRootMode: Boolean, onChanged: () ->
             }
         }
         when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pri) }
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { FluxLoading() }
             errorMsg != null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 FluxText(errorMsg!!, color = Muted)
             }

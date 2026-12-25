@@ -14,7 +14,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.platform.LocalConfiguration
+import com.flux.files.ui.components.BusyBanner
+import com.flux.files.ui.components.FluxBottomBar
+import com.flux.files.ui.components.FluxFabMenu
+import com.flux.files.ui.components.FluxNavRail
+import com.flux.files.ui.components.SelectionToolbar
+import com.flux.files.ui.components.PopInVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,12 +50,10 @@ import com.flux.files.data.FileItem
 import com.flux.files.data.FileRepo
 import com.flux.files.data.RootOps
 import com.flux.files.data.ZipOps
-import com.flux.files.ui.components.ExpandableFab
 import com.flux.files.ui.components.FileActionsSheet
 import com.flux.files.ui.components.FileInfoDialog
 import com.flux.files.ui.components.FilterSortSheet
 import com.flux.files.ui.components.FluxAiSheet
-import com.flux.files.ui.components.FluxNavBar
 import com.flux.files.ui.components.SettingsSheet
 import com.flux.files.ui.components.TextInputDialog
 import com.flux.files.ui.screens.BinScreen
@@ -107,6 +115,21 @@ private fun FluxFilesRoot(resumeTick: Int) {
     var chmodItem by remember { mutableStateOf<FileItem?>(null) }
     var compressItem by remember { mutableStateOf<FileItem?>(null) }
     var infoItem by remember { mutableStateOf<FileItem?>(null) }
+    var visibleItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+
+    // Multi-select (Browse tab) with the Expressive floating toolbar
+    val selected = remember { mutableStateMapOf<String, FileItem>() }
+    var zipSelection by remember { mutableStateOf(false) }
+    val selecting = selected.isNotEmpty()
+    LaunchedEffect(selectedTab, currentDir.absolutePath, FileRepo.m3eSelection) { selected.clear() }
+
+    // Runs a long file operation off the main thread while showing the progress banner
+    val runBusy: (String, suspend () -> Unit) -> Unit = { label, block ->
+        scope.launch {
+            FileRepo.busyLabel = label
+            try { block() } finally { FileRepo.busyLabel = null }
+        }
+    }
 
     val homeState = rememberLazyListState()
     val browseState = rememberLazyListState()
@@ -213,20 +236,31 @@ private fun FluxFilesRoot(resumeTick: Int) {
     }
 
     val activeRootPath = if (isRootMode) "/" else FileRepo.rootDir.absolutePath
-    BackHandler(enabled = viewerItem == null && activeCategory == null && (fabMenuOpen || (selectedTab == 1 && currentDir.absolutePath != activeRootPath))) {
-        if (fabMenuOpen) {
+    BackHandler(enabled = viewerItem == null && activeCategory == null && (selecting || fabMenuOpen || (selectedTab == 1 && currentDir.absolutePath != activeRootPath))) {
+        if (selecting) {
+            selected.clear()
+        } else if (fabMenuOpen) {
             fabMenuOpen = false
         } else if (selectedTab == 1 && currentDir.parentFile != null) {
             currentDir = currentDir.parentFile!!
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Bg)) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+    val useRail = FileRepo.m3eNavRail && LocalConfiguration.current.screenWidthDp >= 600
+    val selectTab: (Int) -> Unit = {
+        fabMenuOpen = false
+        selectedTab = it
+    }
+
+    Row(modifier = Modifier.fillMaxSize().background(Bg)) {
+        if (useRail) {
+            FluxNavRail(selectedTab = selectedTab, onSelect = selectTab)
+        }
+        Column(modifier = Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
             Box(modifier = Modifier.weight(1f)) {
                 Crossfade(
                     targetState = selectedTab,
-                    animationSpec = tween(220),
+                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                     label = "tabFade",
                 ) { tab ->
                     when (tab) {
@@ -268,9 +302,25 @@ private fun FluxFilesRoot(resumeTick: Int) {
                             onNavigate = { currentDir = it },
                             onRequestPermission = requestStoragePermission,
                             onOpenSettings = { showSettings = true },
-                            onFileClick = onFileClick,
+                            onFileClick = { item ->
+                                if (selecting) {
+                                    if (selected.containsKey(item.path)) selected.remove(item.path) else selected[item.path] = item
+                                } else {
+                                    onFileClick(item)
+                                }
+                            },
+                            onFileLongClick = { item ->
+                                if (FileRepo.m3eSelection) {
+                                    if (selected.containsKey(item.path)) selected.remove(item.path) else selected[item.path] = item
+                                } else {
+                                    actionItem = item
+                                }
+                            },
+                            selectedPaths = selected.keys,
+                            onItemsLoaded = { visibleItems = it },
                             onFileMore = { actionItem = it },
                             onPasted = refreshAll,
+                            runBusy = runBusy,
                         )
                         2 -> StarredScreen(
                             listState = starredState,
@@ -286,8 +336,9 @@ private fun FluxFilesRoot(resumeTick: Int) {
                     }
                 }
 
-                if (selectedTab != 3) {
-                    ExpandableFab(
+                if (selectedTab != 3 && !selecting) {
+                    FluxFabMenu(
+                        visible = fabExpanded,
                         expanded = fabExpanded,
                         menuOpen = fabMenuOpen,
                         onToggleMenu = { fabMenuOpen = !fabMenuOpen },
@@ -305,15 +356,82 @@ private fun FluxFilesRoot(resumeTick: Int) {
                             .padding(end = 16.dp, bottom = 14.dp),
                     )
                 }
+
+                PopInVisibility(
+                    visible = selecting,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                ) {
+                    val rootActive = isRootMode && selectedTab == 1
+                    SelectionToolbar(
+                        count = selected.size,
+                        onClose = { selected.clear() },
+                        onSelectAll = {
+                            if (selected.size == visibleItems.size) selected.clear()
+                            else visibleItems.forEach { selected[it.path] = it }
+                        },
+                        onCopy = {
+                            FileRepo.clipboardPaths.clear()
+                            FileRepo.clipboardPaths.addAll(selected.keys)
+                            FileRepo.clipboardIsMove = false
+                            Toast.makeText(ctx, "${selected.size} item(s) ready to paste", Toast.LENGTH_SHORT).show()
+                            selected.clear()
+                        },
+                        onMove = {
+                            FileRepo.clipboardPaths.clear()
+                            FileRepo.clipboardPaths.addAll(selected.keys)
+                            FileRepo.clipboardIsMove = true
+                            Toast.makeText(ctx, "${selected.size} item(s) ready to move. Open a folder and tap Paste.", Toast.LENGTH_SHORT).show()
+                            selected.clear()
+                        },
+                        onShare = { FileRepo.shareFiles(ctx, selected.values.toList()) },
+                        onZip = { zipSelection = true },
+                        onDelete = {
+                            val items = selected.values.toList()
+                            selected.clear()
+                            runBusy("Moving ${items.size} item(s) to Bin…") {
+                                val n = withContext(Dispatchers.IO) {
+                                    items.count { if (rootActive) RootOps.delete(it.path) else FileRepo.moveToBin(it) }
+                                }
+                                FileRepo.dataVersion++
+                                refreshAll()
+                                Toast.makeText(ctx, if (rootActive) "Deleted $n item(s)" else "Moved $n item(s) to Bin", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
+
+                BusyBanner(
+                    label = FileRepo.busyLabel,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (selecting) 140.dp else 84.dp),
+                )
             }
-            FluxNavBar(
-                selectedTab = selectedTab,
-                onSelect = {
-                    fabMenuOpen = false
-                    selectedTab = it
-                },
-            )
+            if (!useRail) {
+                FluxBottomBar(selectedTab = selectedTab, onSelect = selectTab)
+            }
         }
+    }
+
+    if (zipSelection) {
+        val items = selected.values.toList()
+        TextInputDialog(
+            title = "Compress ${items.size} item(s)",
+            initialValue = "${currentDir.name.ifBlank { "archive" }}.zip",
+            placeholder = "archive.zip",
+            confirmLabel = "Compress",
+            onDismiss = { zipSelection = false },
+            onConfirm = { rawName ->
+                val zipName = if (rawName.lowercase().endsWith(".zip")) rawName else "$rawName.zip"
+                val destZip = File(currentDir, zipName)
+                zipSelection = false
+                selected.clear()
+                runBusy("Compressing to $zipName…") {
+                    val ok = withContext(Dispatchers.IO) { ZipOps.compress(items.map { it.file }, destZip) }
+                    FileRepo.dataVersion++
+                    refreshAll()
+                    Toast.makeText(ctx, if (ok) "Created $zipName" else "Compression failed", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
     }
 
     activeCategory?.let { catKey ->
@@ -386,7 +504,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
                 }
             } else null,
             onExtract = {
-                scope.launch {
+                runBusy("Extracting ${item.name}…") {
                     val dest = File(item.file.parentFile, item.file.nameWithoutExtension)
                     val count = withContext(Dispatchers.IO) {
                         runCatching { ZipOps.extractAll(item.file, dest) }.getOrDefault(0)
@@ -426,7 +544,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
             onConfirm = { rawName ->
                 val zipName = if (rawName.lowercase().endsWith(".zip")) rawName else "$rawName.zip"
                 val destZip = File(item.file.parentFile ?: FileRepo.rootDir, zipName)
-                scope.launch {
+                runBusy("Compressing to $zipName…") {
                     val ok = withContext(Dispatchers.IO) { ZipOps.compress(listOf(item.file), destZip) }
                     FileRepo.dataVersion++
                     refreshAll()

@@ -22,6 +22,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -173,12 +174,22 @@ fun FluxFilesHeader(
     title: String = "flux files",
     onIconClick: () -> Unit,
     onProfileClick: () -> Unit,
+    collapse: Float = 1f,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
+    // Large header (MD3E): expands to a big title at the top of a list and shrinks as you scroll
+    val c by animateFloatAsState(
+        targetValue = collapse,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "headerCollapse",
+    )
+    val titleSize = (40f + (28f - 40f) * c).toInt()
+    val topPad = (22f + (10f - 22f) * c).dp
+    val bottomPad = (16f + (10f - 16f) * c).dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -206,8 +217,8 @@ fun FluxFilesHeader(
         }
         FluxText(
             text = title,
-            size = 28,
-            weight = FontWeight.ExtraBold,
+            size = titleSize,
+            weight = if (FileRepo.m3eType) FontWeight.Black else FontWeight.ExtraBold,
             modifier = Modifier.weight(1f),
         )
         if (trailingAction != null) {
@@ -526,32 +537,13 @@ fun HeroCarousel(
     }
 }
 
-private fun md3eBadgeShape(index: Int): Shape = when (index % 5) {
-    0 -> CloverBadgeShape(lobes = 8, depth = 0.14f)   // Camera — scalloped flower
-    1 -> CloverBadgeShape(lobes = 4, depth = 0.10f)   // Downloads — soft clover
-    2 -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 18.dp) // Screenshots — expressive teardrop
-    3 -> CloverBadgeShape(lobes = 6, depth = 0.13f)   // Movies — 6-lobe cookie
-    else -> RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 16.dp) // Documents — leaf pill
-}
-
-private class CloverBadgeShape(private val lobes: Int, private val depth: Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): ComposeOutline {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val baseR = minOf(cx, cy) * (1f - depth * 0.5f)
-        val path = Path()
-        val steps = 72
-        for (s in 0..steps) {
-            val angle = (s.toFloat() / steps) * (2f * PI.toFloat())
-            val r = baseR * (1f + depth * 0.55f * cos(lobes * angle))
-            val x = cx + r * cos(angle)
-            val y = cy + r * sin(angle)
-            if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        return ComposeOutline.Generic(path)
-    }
-}
+private val heroPolygons = listOf(
+    androidx.compose.material3.MaterialShapes.Cookie9Sided,
+    androidx.compose.material3.MaterialShapes.Clover4Leaf,
+    androidx.compose.material3.MaterialShapes.Sunny,
+    androidx.compose.material3.MaterialShapes.Cookie6Sided,
+    androidx.compose.material3.MaterialShapes.Gem,
+)
 
 private fun collectionIcon(card: CollectionCard): ImageVector = when (card.title.lowercase(Locale.ROOT)) {
     "camera" -> Icons.Rounded.PhotoLibrary
@@ -573,8 +565,15 @@ private fun CollectionCardView(
 ) {
     val thumb = rememberAsyncHeroBanner(card.previewPath)
     val accent = Color(card.accentColor)
+    val cardInteraction = remember { MutableInteractionSource() }
+    val cardPressed by cardInteraction.collectIsPressedAsState()
+    val cardScale = pressScale(cardInteraction, 0.97f)
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .clip(RoundedCornerShape(corner))
             .background(
                 Brush.linearGradient(
@@ -582,7 +581,11 @@ private fun CollectionCardView(
                 )
             )
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(corner))
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick,
+            ),
     ) {
         if (thumb != null) {
             Image(
@@ -605,14 +608,19 @@ private fun CollectionCardView(
                     ),
             )
         }
-        // Sleek frosted glass badge with crisp tinted icon (never harsh flat stickers)
+        // Frosted badge; uses an Expressive material shape when shapes are on
+        val badgeShape = rememberBadgeShape(
+            polygon = heroPolygons[index % heroPolygons.size],
+            pressed = cardPressed,
+            fallback = RoundedCornerShape(13.dp),
+        )
         Box(
             modifier = Modifier
                 .padding(top = 14.dp, start = 14.dp)
-                .size(38.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(if (FileRepo.m3eShapes) 42.dp else 38.dp)
+                .clip(badgeShape)
                 .background(Color(0x9912151B))
-                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(13.dp)),
+                .border(1.dp, accent.copy(alpha = 0.45f), badgeShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -653,16 +661,6 @@ fun WavyStorageCard(
     )
     val btnCorner by animateDpAsState(if (isCleaned) 12.dp else 20.dp, spring(Spring.DampingRatioNoBouncy, 400f), label = "cleanR")
 
-    val phase = if (isScanning) {
-        val inf = rememberInfiniteTransition(label = "wave")
-        val p by inf.animateFloat(
-            initialValue = 0f,
-            targetValue = (2 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
-            label = "wavePhase",
-        )
-        p
-    } else 0f
     val waveColor = OnPriBox
     val trackColor = OnPriBox.copy(alpha = 0.28f)
 
@@ -695,40 +693,8 @@ fun WavyStorageCard(
                 FluxText(cleanedLabel, size = 14, color = OnPri, weight = FontWeight.Bold)
             }
         }
-        // Google MD3E wavy progress indicator: wide gentle wavelength, static unless actively scanning
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(14.dp),
-        ) {
-            val midY = size.height / 2f
-            val splitX = size.width * animFrac
-            val gap = 8.dp.toPx()
-            val path = Path()
-            val wavelengthPx = 38.dp.toPx()
-            val amp = 2.6.dp.toPx()
-            val freq = (2f * PI.toFloat()) / wavelengthPx
-            var x = 2f
-            path.moveTo(x, midY + sin(x * freq + phase) * amp)
-            while (x < splitX) {
-                path.lineTo(x, midY + sin(x * freq + phase) * amp)
-                x += 3f
-            }
-            drawPath(
-                path = path,
-                color = waveColor,
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
-            )
-            if (splitX + gap < size.width) {
-                drawLine(
-                    color = trackColor,
-                    start = Offset(splitX + gap, midY),
-                    end = Offset(size.width - 2f, midY),
-                    strokeWidth = 4.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
+        // Official MD3E wavy progress indicator (flat bar when wavy progress is turned off)
+        FluxStorageBar(progress = animFrac, animating = isScanning, color = waveColor, trackColor = trackColor)
         val breakdown = remember(categoryCounts) {
             listOf(
                 Triple("Images", Color(0xFFB5E892), categoryCounts["Images"]?.second ?: 0L),
@@ -885,12 +851,9 @@ fun GroupedFileRow(
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
-        label = "rowScale",
-    )
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scale = pressScale(interaction)
+    val haptics = rememberFluxHaptics()
+    val badgeShape = rememberBadgeShape(kindPolygon(item.kind), pressed || isSelected)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -901,11 +864,15 @@ fun GroupedFileRow(
             }
             .clip(RoundedCornerShape(topStart = topR, topEnd = topR, bottomStart = botR, bottomEnd = botR))
             .background(bg)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = androidx.compose.foundation.LocalIndication.current,
+                onLongClick = {
+                    haptics(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
             ) {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                haptics(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                 onClick()
             }
             .padding(horizontal = 14.dp),
@@ -914,12 +881,14 @@ fun GroupedFileRow(
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(badgeColor),
+                .size(if (FileRepo.m3eShapes) 44.dp else 42.dp)
+                .clip(badgeShape)
+                .background(if (isSelected) Pri else badgeColor),
             contentAlignment = Alignment.Center,
         ) {
-            if (thumb != null) {
+            if (isSelected) {
+                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = OnPri, modifier = Modifier.size(22.dp))
+            } else if (thumb != null) {
                 Image(
                     bitmap = thumb.asImageBitmap(),
                     contentDescription = null,

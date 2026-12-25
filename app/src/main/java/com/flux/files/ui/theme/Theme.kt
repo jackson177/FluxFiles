@@ -3,7 +3,11 @@ package com.flux.files.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -88,7 +92,37 @@ fun FluxFilesTheme(content: @Composable () -> Unit) {
             outline = Color(0xFF94A3B8),
         )
     }
-    MaterialTheme(colorScheme = base, content = content)
+    MaterialExpressiveTheme(
+        colorScheme = base,
+        motionScheme = if (FileRepo.m3eMotion) MotionScheme.expressive() else MotionScheme.standard(),
+        typography = fluxTypography(FileRepo.m3eType),
+        content = content,
+    )
+}
+
+/** Figtree everywhere; with Expressive type on, titles and labels get heavier weights. */
+private fun fluxTypography(emphasized: Boolean): Typography {
+    val b = Typography()
+    fun TextStyle.f(w: FontWeight) = copy(fontFamily = Figtree, fontWeight = w)
+    val heavy = if (emphasized) FontWeight.ExtraBold else FontWeight.Bold
+    val mid = if (emphasized) FontWeight.Bold else FontWeight.SemiBold
+    return Typography(
+        displayLarge = b.displayLarge.f(heavy),
+        displayMedium = b.displayMedium.f(heavy),
+        displaySmall = b.displaySmall.f(heavy),
+        headlineLarge = b.headlineLarge.f(heavy),
+        headlineMedium = b.headlineMedium.f(heavy),
+        headlineSmall = b.headlineSmall.f(heavy),
+        titleLarge = b.titleLarge.f(mid),
+        titleMedium = b.titleMedium.f(mid),
+        titleSmall = b.titleSmall.f(mid),
+        bodyLarge = b.bodyLarge.f(FontWeight.Medium),
+        bodyMedium = b.bodyMedium.f(FontWeight.Medium),
+        bodySmall = b.bodySmall.f(FontWeight.Medium),
+        labelLarge = b.labelLarge.f(mid),
+        labelMedium = b.labelMedium.f(mid),
+        labelSmall = b.labelSmall.f(mid),
+    )
 }
 
 @androidx.annotation.RequiresApi(31)

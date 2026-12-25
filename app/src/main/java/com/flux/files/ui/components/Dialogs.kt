@@ -61,6 +61,8 @@ import com.flux.files.data.RootOps
 import android.widget.Toast
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -186,15 +188,7 @@ fun TextInputDialog(
             )
         },
         confirmButton = {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Pri)
-                    .clickable { onConfirm(value) }
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-            ) {
-                FluxText(confirmLabel, size = 14, color = OnPri, weight = FontWeight.Bold)
-            }
+            FluxPrimaryButton(label = confirmLabel, onClick = { onConfirm(value) })
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { FluxText("Cancel", size = 14, color = Muted) }
@@ -260,7 +254,17 @@ fun FilterSortSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             FluxText("Sort & filters", size = 20, weight = FontWeight.ExtraBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            if (FileRepo.m3eButtonGroups) {
+                FluxButtonGroup(
+                    labels = SortOrder.entries.map { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                    selectedIndex = FileRepo.sortOrder.ordinal,
+                    onSelect = {
+                        FileRepo.sortOrder = SortOrder.entries[it]
+                        FileRepo.savePrefs()
+                        onChanged()
+                    },
+                )
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 SortOrder.entries.forEach { order ->
                     val active = FileRepo.sortOrder == order
                     Box(
@@ -345,6 +349,7 @@ fun SettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -403,7 +408,16 @@ fun SettingsSheet(
                 }
             }
             FluxText("Theme", size = 14, color = Muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            if (FileRepo.m3eButtonGroups) {
+                FluxButtonGroup(
+                    labels = themes,
+                    selectedIndex = FileRepo.theme,
+                    onSelect = {
+                        FileRepo.theme = it
+                        FileRepo.savePrefs()
+                    },
+                )
+            } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 themes.forEachIndexed { idx, name ->
                     val active = FileRepo.theme == idx
                     Box(
@@ -507,6 +521,7 @@ fun SettingsSheet(
                     }
                 }
             }
+            ExpressiveSettingsSection()
             OutlinedTextField(
                 value = initials,
                 onValueChange = {
@@ -555,7 +570,69 @@ fun SettingsSheet(
                     FluxText("Grant All Files Access", size = 14, color = OnPri, weight = FontWeight.Bold)
                 }
             }
-            FluxText("Flux Files 1.0.0 · Material 3 Expressive", size = 12, color = Muted)
+            FluxText("Flux Files ${com.flux.files.BuildConfigInfo.versionName(ctx)} · Material 3 Expressive", size = 12, color = Muted)
+        }
+    }
+}
+
+private data class ExpressiveOption(
+    val title: String,
+    val description: String,
+    val get: () -> Boolean,
+    val set: (Boolean) -> Unit,
+)
+
+/** Settings block where every Material 3 Expressive feature can be switched on or off. */
+@Composable
+private fun ExpressiveSettingsSection() {
+    val options = listOf(
+        ExpressiveOption("Expressive motion", "Springy, physics-based animations", { FileRepo.m3eMotion }, { FileRepo.m3eMotion = it }),
+        ExpressiveOption("Emphasized type", "Bolder headings and labels", { FileRepo.m3eType }, { FileRepo.m3eType = it }),
+        ExpressiveOption("Expressive navigation bar", "Official MD3E bottom bar", { FileRepo.m3eNavBar }, { FileRepo.m3eNavBar = it }),
+        ExpressiveOption("Side rail on wide screens", "Tablets, foldables and landscape", { FileRepo.m3eNavRail }, { FileRepo.m3eNavRail = it }),
+        ExpressiveOption("FAB menu", "Morphing + button with a menu", { FileRepo.m3eFabMenu }, { FileRepo.m3eFabMenu = it }),
+        ExpressiveOption("Multi-select toolbar", "Long-press files in Browse to select", { FileRepo.m3eSelection }, { FileRepo.m3eSelection = it }),
+        ExpressiveOption("Button groups", "Connected buttons and sort split button", { FileRepo.m3eButtonGroups }, { FileRepo.m3eButtonGroups = it }),
+        ExpressiveOption("Expressive shapes", "Cookie, clover and flower badges that morph", { FileRepo.m3eShapes }, { FileRepo.m3eShapes = it }),
+        ExpressiveOption("Wavy progress", "Wavy bars and morphing loading indicator", { FileRepo.m3eWavy }, { FileRepo.m3eWavy = it }),
+        ExpressiveOption("Large headers", "Big titles that shrink as you scroll", { FileRepo.m3eLargeHeaders }, { FileRepo.m3eLargeHeaders = it }),
+        ExpressiveOption("Press animations & haptics", "Squish, shape morph and vibration on tap", { FileRepo.m3ePress }, { FileRepo.m3ePress = it }),
+    )
+    val allOn = options.all { it.get() }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(SurfHigh)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                FluxText("Material 3 Expressive", size = 16, color = Pri, weight = FontWeight.ExtraBold)
+                FluxText("${options.count { it.get() }} of ${options.size} features on", size = 12, color = Muted)
+            }
+            Md3eSwitch(checked = allOn) { FileRepo.setAllExpressive(it) }
+        }
+        options.forEach { opt ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    FluxText(opt.title, size = 15)
+                    FluxText(opt.description, size = 12, color = Muted, maxLines = 2)
+                }
+                Md3eSwitch(checked = opt.get()) {
+                    opt.set(it)
+                    FileRepo.savePrefs()
+                }
+            }
         }
     }
 }

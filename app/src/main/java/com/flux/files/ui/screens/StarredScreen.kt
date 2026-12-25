@@ -1,5 +1,6 @@
 package com.flux.files.ui.screens
 
+import com.flux.files.ui.components.headerCollapse
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ fun StarredScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         FluxFilesHeader(
             title = "starred",
+            collapse = headerCollapse(listState),
             onIconClick = {
                 FileRepo.themedHeaderIcon = !FileRepo.themedHeaderIcon
                 FileRepo.savePrefs()

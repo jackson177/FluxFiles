@@ -1,5 +1,7 @@
 package com.flux.files.ui.screens
 
+import com.flux.files.ui.components.headerCollapse
+import com.flux.files.ui.components.FluxPrimaryButton
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,6 +66,7 @@ fun BinScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         FluxFilesHeader(
             title = "bin",
+            collapse = headerCollapse(listState),
             onIconClick = {
                 FileRepo.themedHeaderIcon = !FileRepo.themedHeaderIcon
                 FileRepo.savePrefs()
@@ -162,19 +165,11 @@ fun BinScreen(
             title = { FluxText("Empty bin?", size = 20, weight = FontWeight.ExtraBold) },
             text = { FluxText("All ${items.size} item(s) will be permanently deleted.", size = 14, color = Muted, maxLines = 3) },
             confirmButton = {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Pri)
-                        .clickable {
-                            FileRepo.emptyBin()
-                            confirmEmpty = false
-                            onChanged()
-                        }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                ) {
-                    FluxText("Empty bin", size = 14, color = OnPri, weight = FontWeight.Bold)
-                }
+                FluxPrimaryButton(label = "Empty bin", onClick = {
+                    FileRepo.emptyBin()
+                    confirmEmpty = false
+                    onChanged()
+                })
             },
             dismissButton = {
                 TextButton(onClick = { confirmEmpty = false }) { FluxText("Cancel", size = 14, color = Muted) }

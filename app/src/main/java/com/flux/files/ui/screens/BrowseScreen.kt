@@ -34,7 +34,23 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import com.flux.files.ui.components.FluxButtonGroup
+import com.flux.files.ui.components.FluxLoading
+import com.flux.files.ui.components.SortSplitButton
+import com.flux.files.ui.components.headerCollapse
+import com.flux.files.ui.components.kindPolygon
+import com.flux.files.ui.components.pressScale
+import com.flux.files.ui.components.rememberBadgeShape
+import com.flux.files.ui.components.rememberFluxHaptics
+import com.flux.files.ui.theme.SecBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -88,6 +104,10 @@ fun BrowseScreen(
     onFileClick: (FileItem) -> Unit,
     onFileMore: (FileItem) -> Unit,
     onPasted: () -> Unit,
+    onFileLongClick: (FileItem) -> Unit = {},
+    selectedPaths: Set<String> = emptySet(),
+    onItemsLoaded: (List<FileItem>) -> Unit = {},
+    runBusy: (String, suspend () -> Unit) -> Unit = { _, _ -> },
 ) {
     val ctx = LocalContext.current
     val rootPath = if (isRootMode) "/" else FileRepo.rootDir.absolutePath
@@ -114,6 +134,7 @@ fun BrowseScreen(
             else FileRepo.listDirectory(currentDir)
         }
         loading = false
+        onItemsLoaded(items)
     }
 
     val crumbs = remember(currentDir.absolutePath, isRootMode) {
@@ -145,6 +166,7 @@ fun BrowseScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         FluxFilesHeader(
             title = if (isRootMode) "root /" else "browse",
+            collapse = headerCollapse(listState),
             onIconClick = {
                 FileRepo.themedHeaderIcon = !FileRepo.themedHeaderIcon
                 FileRepo.savePrefs()
@@ -171,17 +193,19 @@ fun BrowseScreen(
                             }
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            FileRepo.gridView = !FileRepo.gridView
-                            FileRepo.savePrefs()
-                        },
-                    ) {
-                        Icon(
-                            imageVector = if (FileRepo.gridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
-                            contentDescription = "Switch layout",
-                            tint = Ink,
-                        )
+                    if (!FileRepo.m3eButtonGroups) {
+                        IconButton(
+                            onClick = {
+                                FileRepo.gridView = !FileRepo.gridView
+                                FileRepo.savePrefs()
+                            },
+                        ) {
+                            Icon(
+                                imageVector = if (FileRepo.gridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
+                                contentDescription = "Switch layout",
+                                tint = Ink,
+                            )
+                        }
                     }
                 }
             },
@@ -224,6 +248,29 @@ fun BrowseScreen(
                 }
             }
         }
+        // Expressive view + sort controls: connected list/grid group and a sort split button
+        if (FileRepo.m3eButtonGroups && hasPermission) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FluxButtonGroup(
+                    labels = listOf("", ""),
+                    icons = listOf(Icons.Rounded.ViewAgenda, Icons.Rounded.GridView),
+                    selectedIndex = if (FileRepo.gridView) 1 else 0,
+                    onSelect = {
+                        FileRepo.gridView = it == 1
+                        FileRepo.savePrefs()
+                    },
+                    modifier = Modifier.width(132.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                SortSplitButton(onChanged = onPasted)
+            }
+        }
         // Clipboard paste bar
         if (FileRepo.clipboardPaths.isNotEmpty()) {
             Row(
@@ -248,25 +295,28 @@ fun BrowseScreen(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(Pri)
-                        .clickable {
-                            if (isRootMode) {
-                                val srcList = FileRepo.clipboardPaths.toList()
-                                val move = FileRepo.clipboardIsMove
-                                val targetPath = currentDir.absolutePath
-                                var n = 0
-                                srcList.forEach { sp ->
-                                    val name = sp.substringAfterLast('/')
-                                    val dst = if (targetPath == "/") "/$name" else "$targetPath/$name"
-                                    val ok = if (move) RootOps.move(sp, dst) else RootOps.copy(sp, dst)
-                                    if (ok) n++
+                        .clickable(enabled = FileRepo.busyLabel == null) {
+                            val srcList = FileRepo.clipboardPaths.toList()
+                            val move = FileRepo.clipboardIsMove
+                            val target = currentDir
+                            val verb = if (move) "Moving" else "Copying"
+                            runBusy("$verb ${srcList.size} item(s)…") {
+                                if (isRootMode) {
+                                    val targetPath = target.absolutePath
+                                    val n = withContext(Dispatchers.IO) {
+                                        srcList.count { sp ->
+                                            val name = sp.substringAfterLast('/')
+                                            val dst = if (targetPath == "/") "/$name" else "$targetPath/$name"
+                                            if (move) RootOps.move(sp, dst) else RootOps.copy(sp, dst)
+                                        }
+                                    }
+                                    if (move) FileRepo.clipboardPaths.clear()
+                                    FileRepo.dataVersion++
+                                    Toast.makeText(ctx, "Root pasted $n item(s)", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val n = withContext(Dispatchers.IO) { FileRepo.pasteClipboard(target) }
+                                    Toast.makeText(ctx, "Pasted $n item(s)", Toast.LENGTH_SHORT).show()
                                 }
-                                if (move) FileRepo.clipboardPaths.clear()
-                                FileRepo.dataVersion++
-                                Toast.makeText(ctx, "Root pasted $n item(s)", Toast.LENGTH_SHORT).show()
-                                onPasted()
-                            } else {
-                                val n = FileRepo.pasteClipboard(currentDir)
-                                Toast.makeText(ctx, "Pasted $n item(s)", Toast.LENGTH_SHORT).show()
                                 onPasted()
                             }
                         }
@@ -302,7 +352,7 @@ fun BrowseScreen(
             }
         } else if (loading && items.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Pri, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
+                FluxLoading()
             }
         } else if (items.isEmpty()) {
             Column(
@@ -324,11 +374,28 @@ fun BrowseScreen(
             ) {
                 items(items, key = { it.path }) { item ->
                     val thumb = if (item.kind == FileKind.IMAGE) rememberAsyncThumbnail(item.path) else null
+                    val isSel = item.path in selectedPaths
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val scale = pressScale(interaction, 0.95f)
+                    val haptics = rememberFluxHaptics()
+                    val tileShape = rememberBadgeShape(kindPolygon(item.kind), pressed || isSel)
                     Column(
                         modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Surf)
-                            .clickable { onFileClick(item) }
+                            .background(if (isSel) SecBox else Surf)
+                            .combinedClickable(
+                                interactionSource = interaction,
+                                indication = LocalIndication.current,
+                                onLongClick = {
+                                    haptics(HapticFeedbackType.LongPress)
+                                    onFileLongClick(item)
+                                },
+                            ) { onFileClick(item) }
                             .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -337,11 +404,13 @@ fun BrowseScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(kindBadgeColor(item.kind)),
+                                .clip(if (thumb != null && !isSel) RoundedCornerShape(14.dp) else tileShape)
+                                .background(if (isSel) Pri else kindBadgeColor(item.kind)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (thumb != null) {
+                            if (isSel) {
+                                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = OnPri, modifier = Modifier.size(30.dp))
+                            } else if (thumb != null) {
                                 Image(
                                     bitmap = thumb.asImageBitmap(),
                                     contentDescription = null,
@@ -369,7 +438,9 @@ fun BrowseScreen(
                         index = idx,
                         totalCount = items.size,
                         isStarred = FileRepo.isStarred(item.path),
+                        isSelected = item.path in selectedPaths,
                         onClick = { onFileClick(item) },
+                        onLongClick = { onFileLongClick(item) },
                         onToggleStar = { FileRepo.toggleStar(item.path) },
                         onMoreClick = { onFileMore(item) },
                     )

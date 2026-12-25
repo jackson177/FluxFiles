@@ -1,5 +1,6 @@
 package com.flux.files.ui.screens
 
+import com.flux.files.ui.components.FluxLoading
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -172,7 +173,7 @@ fun CategoryFilesScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    CircularProgressIndicator(color = Pri, strokeWidth = 3.dp)
+                    FluxLoading()
                     Spacer(Modifier.height(12.dp))
                     FluxText(
                         if (isDuplicates) "Scanning for duplicate files…" else "Scanning all $typeKey on device…",

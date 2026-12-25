@@ -49,6 +49,29 @@ object FileRepo {
     var sortOrder by mutableStateOf(SortOrder.DATE)
     var sortAscending by mutableStateOf(false)
 
+    // ---- Material 3 Expressive options (each one can be turned off in Settings)
+    var m3eMotion by mutableStateOf(true)        // Expressive spring motion scheme
+    var m3eType by mutableStateOf(true)          // Emphasized, bolder typography
+    var m3eNavBar by mutableStateOf(true)        // Official Expressive bottom bar
+    var m3eNavRail by mutableStateOf(true)       // Side rail on tablets / foldables
+    var m3eFabMenu by mutableStateOf(true)       // Morphing FAB menu
+    var m3eSelection by mutableStateOf(true)     // Multi-select with floating toolbar
+    var m3eButtonGroups by mutableStateOf(true)  // Connected button groups + split button
+    var m3eShapes by mutableStateOf(true)        // Material shapes + shape morphing
+    var m3eWavy by mutableStateOf(true)          // Wavy progress + loading indicator
+    var m3eLargeHeaders by mutableStateOf(true)  // Collapsing large headers
+    var m3ePress by mutableStateOf(true)         // Press animations + haptics
+
+    fun setAllExpressive(on: Boolean) {
+        m3eMotion = on; m3eType = on; m3eNavBar = on; m3eNavRail = on; m3eFabMenu = on
+        m3eSelection = on; m3eButtonGroups = on; m3eShapes = on; m3eWavy = on
+        m3eLargeHeaders = on; m3ePress = on
+        savePrefs()
+    }
+
+    /** Label shown while a long file operation (copy, move, zip, extract) is running. */
+    var busyLabel by mutableStateOf<String?>(null)
+
     // Stateful lists
     val starredPaths = mutableStateListOf<String>()
     val binItems = mutableStateListOf<BinItem>()
@@ -126,6 +149,17 @@ object FileRepo {
         profileInitials = prefs.getString("profileInitials", "F") ?: "F"
         sortOrder = SortOrder.entries.getOrElse(prefs.getInt("sortOrder", 0)) { SortOrder.DATE }
         sortAscending = prefs.getBoolean("sortAscending", false)
+        m3eMotion = prefs.getBoolean("m3eMotion", true)
+        m3eType = prefs.getBoolean("m3eType", true)
+        m3eNavBar = prefs.getBoolean("m3eNavBar", true)
+        m3eNavRail = prefs.getBoolean("m3eNavRail", true)
+        m3eFabMenu = prefs.getBoolean("m3eFabMenu", true)
+        m3eSelection = prefs.getBoolean("m3eSelection", true)
+        m3eButtonGroups = prefs.getBoolean("m3eButtonGroups", true)
+        m3eShapes = prefs.getBoolean("m3eShapes", true)
+        m3eWavy = prefs.getBoolean("m3eWavy", true)
+        m3eLargeHeaders = prefs.getBoolean("m3eLargeHeaders", true)
+        m3ePress = prefs.getBoolean("m3ePress", true)
         loadStarred()
         loadBin()
         refreshStorage()
@@ -145,6 +179,17 @@ object FileRepo {
             .putString("profileInitials", profileInitials.ifBlank { "F" }.take(2).uppercase(Locale.ROOT))
             .putInt("sortOrder", sortOrder.ordinal)
             .putBoolean("sortAscending", sortAscending)
+            .putBoolean("m3eMotion", m3eMotion)
+            .putBoolean("m3eType", m3eType)
+            .putBoolean("m3eNavBar", m3eNavBar)
+            .putBoolean("m3eNavRail", m3eNavRail)
+            .putBoolean("m3eFabMenu", m3eFabMenu)
+            .putBoolean("m3eSelection", m3eSelection)
+            .putBoolean("m3eButtonGroups", m3eButtonGroups)
+            .putBoolean("m3eShapes", m3eShapes)
+            .putBoolean("m3eWavy", m3eWavy)
+            .putBoolean("m3eLargeHeaders", m3eLargeHeaders)
+            .putBoolean("m3ePress", m3ePress)
             .apply()
     }
 
@@ -636,6 +681,31 @@ object FileRepo {
             ctx.startActivity(Intent.createChooser(intent, "Share ${item.name}"))
         } catch (_: Exception) {
             Toast.makeText(ctx, "Couldn't share file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun shareFiles(ctx: Context, items: List<FileItem>) {
+        val files = items.filter { !it.isDirectory }
+        if (files.isEmpty()) {
+            Toast.makeText(ctx, "Select files to share (folders can't be shared)", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (files.size == 1) {
+            shareFile(ctx, files.first())
+            return
+        }
+        try {
+            val uris = ArrayList<Uri>(files.map {
+                FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", it.file)
+            })
+            val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "*/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(intent, "Share ${files.size} files"))
+        } catch (_: Exception) {
+            Toast.makeText(ctx, "Couldn't share files", Toast.LENGTH_SHORT).show()
         }
     }
 

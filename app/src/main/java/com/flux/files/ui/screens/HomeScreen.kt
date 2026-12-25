@@ -1,5 +1,7 @@
 package com.flux.files.ui.screens
 
+import com.flux.files.ui.components.headerCollapse
+import com.flux.files.ui.components.FluxButtonGroup
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +51,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -56,7 +60,8 @@ import androidx.compose.ui.unit.dp
 import com.flux.files.data.FileItem
 import com.flux.files.data.FileRepo
 import com.flux.files.data.FilterCategory
-import com.flux.files.ui.components.ConnectedSegments
+import com.flux.files.ui.components.rememberBadgeShape
+import com.flux.files.ui.components.pressScale
 import com.flux.files.ui.components.FluxFilesHeader
 import com.flux.files.ui.components.FluxSearchBar
 import com.flux.files.ui.components.FluxText
@@ -107,6 +112,7 @@ fun HomeScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         FluxFilesHeader(
             title = "flux files",
+            collapse = headerCollapse(listState),
             onIconClick = {
                 FileRepo.themedHeaderIcon = !FileRepo.themedHeaderIcon
                 FileRepo.savePrefs()
@@ -127,7 +133,7 @@ fun HomeScreen(
                 )
             }
             item(key = "segments") {
-                ConnectedSegments(
+                FluxButtonGroup(
                     labels = FilterCategory.entries.map { it.label },
                     selectedIndex = selectedSeg,
                     onSelect = { selectedSeg = it },
@@ -269,20 +275,34 @@ fun HomeScreen(
                             ) {
                                 rowItems.forEach { (label, icon, accent) ->
                                     val stat = FileRepo.categoryCounts[label] ?: (0 to 0L)
+                                    val tileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                    val tilePressed by tileInteraction.collectIsPressedAsState()
+                                    val tileScale = pressScale(tileInteraction, 0.95f)
+                                    val tileShape = rememberBadgeShape(
+                                        polygon = categoryPolygons[catMeta.indexOfFirst { it.first == label }.coerceAtLeast(0) % categoryPolygons.size],
+                                        pressed = tilePressed,
+                                    )
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
+                                            .graphicsLayer {
+                                                scaleX = tileScale
+                                                scaleY = tileScale
+                                            }
                                             .clip(RoundedCornerShape(24.dp))
                                             .background(Surf)
                                             .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(24.dp))
-                                            .clickable { onOpenCategory(label) }
+                                            .clickable(
+                                                interactionSource = tileInteraction,
+                                                indication = androidx.compose.foundation.LocalIndication.current,
+                                            ) { onOpenCategory(label) }
                                             .padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(RoundedCornerShape(14.dp))
+                                                .size(if (FileRepo.m3eShapes) 44.dp else 40.dp)
+                                                .clip(tileShape)
                                                 .background(accent.copy(alpha = 0.16f)),
                                             contentAlignment = Alignment.Center,
                                         ) {
@@ -360,3 +380,12 @@ fun HomeScreen(
         }
     }
 }
+
+private val categoryPolygons = listOf(
+    androidx.compose.material3.MaterialShapes.Flower,
+    androidx.compose.material3.MaterialShapes.Cookie6Sided,
+    androidx.compose.material3.MaterialShapes.SoftBurst,
+    androidx.compose.material3.MaterialShapes.Pill,
+    androidx.compose.material3.MaterialShapes.Cookie9Sided,
+    androidx.compose.material3.MaterialShapes.Clover4Leaf,
+)
