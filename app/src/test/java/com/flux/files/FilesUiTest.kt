@@ -10,11 +10,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowEnvironment
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w392dp-h860dp-xhdpi")
+@Config(sdk = [28], qualifiers = "w392dp-h860dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FilesUiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
@@ -37,7 +36,7 @@ class FilesUiTest {
 
     @Test fun openNestedDocumentFromHome() {
         settle()
-        ShadowEnvironment.setIsExternalStorageManager(true)
+        org.robolectric.Shadows.shadowOf(ui.activity.application).grantPermissions(android.Manifest.permission.READ_EXTERNAL_STORAGE)
         val root = Environment.getExternalStorageDirectory()
         for (name in listOf("Projects/Trip/Itinerary.pdf","Projects/Trip/Checklist.txt","Projects/Design/Palette.zip",
             "Music/Recording.m4a","Download/Map.pdf","Download/Clock.apk","Movies/Walk.mp4")) {
