@@ -13,7 +13,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +38,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +79,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         FileRepo.init(this)
         setContent {
             FluxFilesTheme {
@@ -95,7 +99,13 @@ private fun FluxFilesRoot(resumeTick: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val pager = rememberPagerState { 4 }
+    val selectedTab = pager.currentPage
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    fun navigate(index: Int) {
+        focus.clearFocus()
+        scope.launch { pager.animateScrollToPage(index, animationSpec = spring(.87f, 420f)) }
+    }
     var searchQuery by remember { mutableStateOf("") }
     var currentDir by remember { mutableStateOf(FileRepo.rootDir) }
     var isRootMode by remember { mutableStateOf(false) }
@@ -142,24 +152,8 @@ private fun FluxFilesRoot(resumeTick: Int) {
         2 -> starredState
         else -> binState
     }
-    // Expand FAB immediately when scrolling up, collapse immediately when scrolling down
-    var fabExpanded by remember { mutableStateOf(true) }
-    var prevIndex by remember(selectedTab) { mutableIntStateOf(0) }
-    var prevOffset by remember(selectedTab) { mutableIntStateOf(0) }
-    LaunchedEffect(activeListState, selectedTab) {
-        fabExpanded = true
-        prevIndex = activeListState.firstVisibleItemIndex
-        prevOffset = activeListState.firstVisibleItemScrollOffset
-        androidx.compose.runtime.snapshotFlow {
-            activeListState.firstVisibleItemIndex to activeListState.firstVisibleItemScrollOffset
-        }.collect { (idx, off) ->
-            val scrollingDown = idx > prevIndex || (idx == prevIndex && off > prevOffset + 6)
-            val scrollingUp = idx < prevIndex || (idx == prevIndex && off < prevOffset - 6)
-            if (scrollingDown) fabExpanded = false
-            else if (scrollingUp || (idx == 0 && off == 0)) fabExpanded = true
-            prevIndex = idx
-            prevOffset = off
-        }
+    val fabExpanded by remember(activeListState) {
+        derivedStateOf { !activeListState.canScrollBackward || !activeListState.lastScrolledForward }
     }
 
     val refreshAll: () -> Unit = {
@@ -227,7 +221,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
     val onFileClick: (FileItem) -> Unit = { item ->
         if (item.isDirectory) {
             currentDir = item.file
-            selectedTab = 1
+            navigate(1)
         } else if (isRootMode || canOpenNatively(item)) {
             viewerItem = item
         } else {
@@ -249,7 +243,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
     val useRail = FileRepo.m3eNavRail && LocalConfiguration.current.screenWidthDp >= 600
     val selectTab: (Int) -> Unit = {
         fabMenuOpen = false
-        selectedTab = it
+        navigate(it)
     }
 
     Row(modifier = Modifier.fillMaxSize().background(Bg)) {
@@ -258,11 +252,15 @@ private fun FluxFilesRoot(resumeTick: Int) {
         }
         Column(modifier = Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
             Box(modifier = Modifier.weight(1f)) {
-                Crossfade(
-                    targetState = selectedTab,
-                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                    label = "tabFade",
-                ) { tab ->
+                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = !selecting && !fabMenuOpen && viewerItem == null && activeCategory == null,
+                    verticalAlignment = androidx.compose.ui.Alignment.Top) { tab ->
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(tab)).coerceIn(0f, 1f)
+                        alpha = 1f - distance * .42f
+                        scaleX = 1f - distance * .03f
+                        scaleY = scaleX
+                    }) {
                     when (tab) {
                         0 -> HomeScreen(
                             listState = homeState,
@@ -281,7 +279,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
                                     val dir = File(path)
                                     if (dir.exists()) currentDir = dir
                                 }
-                                selectedTab = 1
+                                navigate(1)
                             },
                             onOpenCategory = { key -> activeCategory = key },
                             onAskAiOrganize = { names ->
@@ -336,6 +334,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
                     }
                 }
 
+                }
                 if (selectedTab != 3 && !selecting) {
                     FluxFabMenu(
                         visible = true,
@@ -406,7 +405,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
                 )
             }
             if (!useRail) {
-                FluxBottomBar(selectedTab = selectedTab, onSelect = selectTab)
+                FluxBottomBar(pager = pager, onSelect = selectTab)
             }
         }
     }

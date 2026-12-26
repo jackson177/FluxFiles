@@ -1,5 +1,12 @@
 package com.flux.files.ui.components
 
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.launch
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -118,7 +125,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
@@ -185,8 +191,8 @@ fun FluxFilesHeader(
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "headerCollapse",
     )
-    val titleSize = (40f + (28f - 40f) * c).toInt()
-    val topPad = (22f + (10f - 22f) * c).dp
+    val titleSize = (32f + (27f - 32f) * c).toInt()
+    val topPad = (14f - 4f * c).dp
     val bottomPad = (16f + (10f - 16f) * c).dp
     Row(
         modifier = Modifier
@@ -197,7 +203,7 @@ fun FluxFilesHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(38.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(onClick = onIconClick),
             contentAlignment = Alignment.Center,
@@ -207,13 +213,13 @@ fun FluxFilesHeader(
                     painter = painterResource(R.drawable.ic_header_themed),
                     contentDescription = "Flux Files icon",
                     tint = Pri,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(38.dp),
                 )
             } else {
                 Image(
                     painter = painterResource(R.drawable.ic_header_unthemed),
                     contentDescription = "Flux Files icon",
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(38.dp),
                 )
             }
         }
@@ -225,6 +231,12 @@ fun FluxFilesHeader(
         )
         if (trailingAction != null) {
             trailingAction()
+        } else if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360 &&
+            LocalDensity.current.fontScale <= 1.16f) {
+            Box(Modifier.size(43.dp).clip(CircleShape).background(SurfHighest).clickable(onClick = onProfileClick),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.flux_menu), "Settings", Modifier.size(23.dp), tint = Ink)
+            }
         }
         var profileBmp by remember(FileRepo.profilePhotoVersion) { mutableStateOf<Bitmap?>(null) }
         LaunchedEffect(FileRepo.profilePhotoVersion) {
@@ -251,7 +263,7 @@ fun FluxFilesHeader(
                     indication = null,
                     onClick = onProfileClick,
                 )
-                .padding(5.dp),
+                .padding(4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -418,95 +430,49 @@ fun HeroCarousel(
 ) {
     if (cards.isEmpty()) return
     val safeIndex = selectedIndex.coerceIn(0, cards.lastIndex)
-    var dragPx by remember { mutableFloatStateOf(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(176.dp)
-                .pointerInput(cards.size, safeIndex) {
-                    val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            isDragging = true
-                            dragPx = 0f
-                        },
-                        onHorizontalDrag = { _, delta ->
-                            val next = dragPx + delta
-                            // Clamp at first and last card (no infinite scroll)
-                            dragPx = when {
-                                safeIndex == 0 && next > 0f -> next * 0.15f
-                                safeIndex == cards.lastIndex && next < 0f -> next * 0.15f
-                                else -> next.coerceIn(-widthPx * 0.9f, widthPx * 0.9f)
-                            }
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                            dragPx = 0f
-                        },
-                        onDragEnd = {
-                            val threshold = widthPx * 0.18f
-                            when {
-                                dragPx < -threshold && safeIndex < cards.lastIndex -> onSelect(safeIndex + 1)
-                                dragPx > threshold && safeIndex > 0 -> onSelect(safeIndex - 1)
-                            }
-                            isDragging = false
-                            dragPx = 0f
-                        },
-                    )
-                },
-        ) {
-            val totalW = maxWidth
-            val gap = if (cards.size > 1) 10.dp else 0.dp
-            val peekW = if (cards.size > 1) 60.dp else 0.dp
-            val activeW = totalW - peekW - gap
-            val swipePx = if (totalW.value > 0f) (dragPx / (totalW.value * androidx.compose.ui.platform.LocalDensity.current.density)).coerceIn(-1f, 1f) else 0f
-
-            // Non-bouncing smooth spring when settling, immediate finger tracking while dragging
-            val position by animateFloatAsState(
-                targetValue = (safeIndex - swipePx).coerceIn(0f, cards.lastIndex.toFloat()),
-                animationSpec = if (isDragging) spring(dampingRatio = 1f, stiffness = 5000f)
-                else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                label = "carouselPos",
-            )
-
-            Row(modifier = Modifier.fillMaxSize()) {
+    val scope = rememberCoroutineScope()
+    val last = cards.lastIndex
+    var position by remember(last) { mutableFloatStateOf(safeIndex.toFloat()) }
+    var motion by remember(last) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(last) { onDispose { motion?.cancel() } }
+    fun settle(target: Int, speed: Float = 0f) {
+        motion?.cancel()
+        val destination = target.coerceIn(0, last)
+        onSelect(destination)
+        motion = scope.launch {
+            androidx.compose.animation.core.animate(position, destination.toFloat(), speed.coerceIn(-4f, 4f),
+                animationSpec = spring(.91f, 420f)) { value, _ ->
+                position = value.coerceIn(0f, last.toFloat())
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(180.dp)) {
+            val gap = 9.dp
+            val full = maxWidth
+            val stride = (full - minOf(60.dp, full / 3)).coerceAtLeast(1.dp)
+            val px = with(LocalDensity.current) { stride.toPx() }
+            val drag = rememberDraggableState { dx -> position = (position - dx / px).coerceIn(0f, last.toFloat()) }
+            Row(Modifier.fillMaxSize().draggable(drag, Orientation.Horizontal, enabled = last > 0,
+                reverseDirection = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl,
+                onDragStarted = { motion?.cancel() },
+                onDragStopped = { velocity ->
+                    val speed = -velocity / px
+                    val target = if (kotlin.math.abs(speed) > .8f)
+                        (if (speed > 0) kotlin.math.floor(position).toInt() + 1 else kotlin.math.ceil(position).toInt() - 1)
+                        else (position + .5f).toInt()
+                    settle(target, speed)
+                })) {
                 cards.forEachIndexed { i, card ->
-                    val dist = i - position
-                    val weightFrac = when {
-                        cards.size == 1 -> 1f
-                        dist in -1f..0f -> (1f + dist).coerceIn(0f, 1f) // exiting left or active
-                        dist in 0f..1f -> 1f // active or peeking next
-                        dist in 1f..2f -> (2f - dist).coerceIn(0f, 1f) // entering as peek
-                        else -> 0f
-                    }
-                    val cardW = when {
-                        cards.size == 1 -> totalW
-                        dist <= 0f -> activeW * (1f + dist).coerceIn(0f, 1f)
-                        dist <= 1f -> activeW * (1f - dist) + peekW * dist
-                        dist <= 2f -> peekW * (2f - dist)
-                        else -> 0.dp
-                    }
-                    val gapAfter = if (cardW > 2.dp && i < cards.lastIndex && weightFrac > 0.05f) {
-                        gap * (if (dist in -1f..1f) 1f else (2f - dist).coerceIn(0f, 1f))
-                    } else 0.dp
-                    val textAlpha = (1f - kotlin.math.abs(dist) * 1.45f).coerceIn(0f, 1f)
-                    val corner = if (dist > 0.5f) 30.dp else 32.dp
-
-                    if (cardW > 2.dp) {
-                        CollectionCardView(
-                            card = card,
-                            index = i,
-                            modifier = Modifier
-                                .width(cardW)
-                                .fillMaxHeight()
-                                .padding(end = gapAfter),
-                            corner = corner,
-                            contentAlpha = textAlpha,
-                            onClick = { if (i == safeIndex) onOpen(card) else onSelect(i) },
-                        )
+                    val distance = i - position
+                    val width = cardWidth(full.value, distance, i == last).dp
+                    if (width > 0.dp) key(card.path) {
+                        val visibility = (1f - kotlin.math.abs(distance) * 1.35f).coerceIn(0f, 1f)
+                        val end = if (i == last) 0.dp else gap * (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
+                        CollectionCardView(card, i, Modifier.width(width).fillMaxHeight().padding(end = end),
+                            corner = 30.dp, contentAlpha = visibility,
+                            contentWidth = if (i == last) full else stride - gap,
+                            onClick = { if (i == safeIndex) onOpen(card) else settle(i) })
                     }
                 }
             }
@@ -531,7 +497,7 @@ fun HeroCarousel(
                             .height(6.dp)
                             .clip(CircleShape)
                             .background(c)
-                            .clickable { onSelect(i) },
+                            .clickable { settle(i) },
                     )
                 }
             }
@@ -547,15 +513,6 @@ private val heroPolygons = listOf(
     androidx.compose.material3.MaterialShapes.Clover8Leaf,
 )
 
-private fun collectionIcon(card: CollectionCard): ImageVector = when (card.title.lowercase(Locale.ROOT)) {
-    "camera" -> Icons.Rounded.PhotoCamera
-    "downloads" -> Icons.Rounded.Download
-    "screenshots" -> Icons.Rounded.Screenshot
-    "movies", "videos" -> Icons.Rounded.Movie
-    "documents" -> Icons.Rounded.Description
-    else -> kindIcon(card.kind)
-}
-
 @Composable
 private fun CollectionCardView(
     card: CollectionCard,
@@ -563,6 +520,7 @@ private fun CollectionCardView(
     modifier: Modifier,
     corner: Dp,
     contentAlpha: Float,
+    contentWidth: Dp,
     onClick: () -> Unit,
 ) {
     val thumb = rememberAsyncHeroBanner(card.previewPath)
@@ -593,7 +551,7 @@ private fun CollectionCardView(
                 bitmap = thumb.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxHeight().wrapContentWidth(Alignment.Center, unbounded = true).width(contentWidth),
             )
             Box(
                 modifier = Modifier
@@ -609,25 +567,23 @@ private fun CollectionCardView(
                     ),
             )
         }
-        // Solid tonal MD3E shape badge with a dark glyph
-        ExpressiveIconBadge(
-            icon = collectionIcon(card),
-            polygon = heroPolygons[index % heroPolygons.size],
-            container = accent,
-            pressed = cardPressed,
-            modifier = Modifier.padding(top = 16.dp, start = 16.dp).alpha(contentAlpha),
-            size = 52.dp,
-            iconSize = 26.dp,
-            elevation = 6.dp,
-        )
+        if (contentAlpha > 0f) {
+            FileArtwork(card.title, heroPolygons[index % heroPolygons.size], accent, cardPressed, 76.dp,
+                Modifier.align(Alignment.TopEnd).padding(top = 15.dp, end = 17.dp)
+                    .graphicsLayer { alpha = contentAlpha; rotationZ = (1f - contentAlpha) * 22f })
+            Icon(Icons.Rounded.ArrowForward, null,
+                Modifier.padding(16.dp).size(36.dp).alpha(contentAlpha).clip(CircleShape)
+                    .background(Color(0x990C1017)).padding(7.dp).rotate(-45f), tint = accent)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
+                .wrapContentWidth(Alignment.Start, unbounded = true).width(contentWidth)
                 .padding(start = 18.dp, bottom = 18.dp, end = 16.dp)
                 .alpha(contentAlpha),
         ) {
             FluxText(card.title, size = 24, color = Color.White, weight = FontWeight.ExtraBold)
-            FluxText(card.subtitle, size = 13, color = Color(0xFFDDE3EC), weight = FontWeight.Medium)
+            FluxText(card.subtitle, size = 13, color = accent, weight = FontWeight.Bold)
+        }
         }
     }
 }
@@ -1069,39 +1025,18 @@ fun FluxExtendedFab(
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "fabRot",
     )
-    val corner by animateDpAsState(
-        targetValue = if (menuOpen) 28.dp else if (showLabel) 20.dp else 18.dp,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
-        label = "fabCorner",
-    )
+    val progress by animateFloatAsState(if (showLabel) 1f else 0f, spring(1f, 630f), label = "Create width")
+    val corner by animateDpAsState(if (menuOpen) 28.dp else 18.dp + 5.dp * progress, spring(.85f, 500f), label = "Create shape")
     val shape = RoundedCornerShape(corner)
-    Row(
-        modifier = modifier
-            .height(56.dp)
-            .shadow(6.dp, shape)
-            .clip(shape)
-            .background(Pri)
-            .clickable(onClick = onClick)
-            .animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Add,
-            contentDescription = if (menuOpen) "Close menu" else "New",
-            tint = OnPri,
-            modifier = Modifier.size(24.dp).rotate(rot),
-        )
-        AnimatedVisibility(
-            visible = showLabel,
-            enter = fadeIn(tween(160, delayMillis = 60)) + androidx.compose.animation.expandHorizontally(
-                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), expandFrom = Alignment.Start,
-            ),
-            exit = fadeOut(tween(90)) + androidx.compose.animation.shrinkHorizontally(
-                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), shrinkTowards = Alignment.Start,
-            ),
-        ) {
-            FluxText("New file", size = 15, color = OnPri, weight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp, end = 4.dp))
+    val extra = 82.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+    Box(modifier.width(56.dp + extra).height(56.dp), contentAlignment = Alignment.CenterEnd) {
+        Box(Modifier.width(56.dp + extra * progress).height(56.dp).shadow(5.dp, shape).clip(shape)
+            .background(Pri).clickable(onClick = onClick), contentAlignment = Alignment.CenterStart) {
+            Icon(Icons.Rounded.Add, if (menuOpen) "Close menu" else if (!showLabel) "New file" else null,
+                Modifier.padding(start = 16.dp).size(24.dp).rotate(rot), tint = OnPri)
+            if (progress > 0f) FluxText("New file", size = 15, color = OnPri, weight = FontWeight.Bold,
+                modifier = Modifier.offset(x = 50.dp).wrapContentWidth(Alignment.Start, unbounded = true)
+                    .width(extra).graphicsLayer { alpha = (progress * 2 - 1).coerceIn(0f, 1f) })
         }
     }
 }

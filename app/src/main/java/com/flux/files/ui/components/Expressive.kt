@@ -413,27 +413,17 @@ private val navTabs = listOf(
     Triple("Bin", Icons.Outlined.Delete, Icons.Rounded.Delete),
 )
 
-/** Bottom bar: official Expressive short navigation bar, or the original Flux bar when off. */
+/** Bottom bar: sliding Flux indicator, or the original Flux bar when off. */
 @Composable
-fun FluxBottomBar(selectedTab: Int, onSelect: (Int) -> Unit) {
-    if (!FileRepo.m3eNavBar) {
-        FluxNavBar(selectedTab = selectedTab, onSelect = onSelect)
-        return
-    }
+fun FluxBottomBar(pager: androidx.compose.foundation.pager.PagerState, onSelect: (Int) -> Unit) {
+    val selectedTab = pager.currentPage
     val haptic = rememberFluxHaptics()
-    ShortNavigationBar(containerColor = NavBg) {
-        navTabs.forEachIndexed { i, (label, outline, filled) ->
-            ShortNavigationBarItem(
-                selected = i == selectedTab,
-                onClick = {
-                    haptic(HapticFeedbackType.SegmentTick)
-                    onSelect(i)
-                },
-                icon = { Icon(if (i == selectedTab) filled else outline, contentDescription = null) },
-                label = { Text(label) },
-            )
+    if (FileRepo.m3eNavBar) {
+        FilesDock(pager, navTabs) {
+            haptic(HapticFeedbackType.SegmentTick)
+            onSelect(it)
         }
-    }
+    } else FluxNavBar(selectedTab, onSelect)
 }
 
 /** Side rail for wide screens. */

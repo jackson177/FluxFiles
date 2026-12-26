@@ -70,6 +70,8 @@ import com.flux.files.ui.components.FluxSearchBar
 import com.flux.files.ui.components.FluxText
 import com.flux.files.ui.components.GroupedFileRow
 import com.flux.files.ui.components.HeroCarousel
+import com.flux.files.ui.components.FileArtwork
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.flux.files.ui.components.WavyStorageCard
 import com.flux.files.ui.theme.Muted
 import com.flux.files.ui.theme.OnPri
@@ -98,8 +100,8 @@ fun HomeScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedSeg by remember { mutableIntStateOf(0) }
-    var selectedCard by remember { mutableIntStateOf(0) }
+    var selectedSeg by rememberSaveable { mutableIntStateOf(0) }
+    var selectedCard by rememberSaveable { mutableIntStateOf(0) }
     var cleanedState by remember { mutableStateOf(false) }
     var isScanning by remember { mutableStateOf(false) }
     var cleanLabel by remember { mutableStateOf("Clean up") }
@@ -205,7 +207,7 @@ fun HomeScreen(
                                 Toast.makeText(ctx, "No junk files found", Toast.LENGTH_SHORT).show()
                             } else {
                                 val freed = withContext(Dispatchers.IO) { FileRepo.cleanJunk(report) }
-                                FileRepo.refreshHome(ctx)
+                                withContext(Dispatchers.IO) { FileRepo.refreshHome(ctx) }
                                 cleanedState = true
                                 cleanLabel = "Cleaned"
                                 Toast.makeText(ctx, "Freed ${FileRepo.formatSize(freed)}", Toast.LENGTH_SHORT).show()
@@ -258,12 +260,12 @@ fun HomeScreen(
             if (FileRepo.categoryCounts.isNotEmpty()) {
                 item(key = "categories") {
                     val catMeta = listOf(
-                        Triple("Images", Icons.Rounded.Image, Color(0xFFB5E892)),
-                        Triple("Videos", Icons.Rounded.PlayArrow, Color(0xFFFFB3C6)),
-                        Triple("Audio", Icons.Rounded.MusicNote, Color(0xFFD9C2FF)),
-                        Triple("Docs", Icons.Rounded.Description, Color(0xFFFFD580)),
-                        Triple("Archives", Icons.Rounded.FolderZip, Color(0xFFFFC99F)),
-                        Triple("APKs", Icons.Rounded.Android, Color(0xFFA8E6CF)),
+                        "Images" to Color(0xFFB5E892),
+                        "Videos" to Color(0xFFFFB3C6),
+                        "Audio" to Color(0xFFD9C2FF),
+                        "Docs" to Color(0xFFFFD580),
+                        "Archives" to Color(0xFFFFC99F),
+                        "APKs" to Color(0xFFA8E6CF),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (rowItems in catMeta.chunked(3)) {
@@ -271,7 +273,7 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                rowItems.forEach { (label, icon, accent) ->
+                                rowItems.forEach { (label, accent) ->
                                     val stat = FileRepo.categoryCounts[label] ?: (0 to 0L)
                                     val tileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                     val tilePressed by tileInteraction.collectIsPressedAsState()
@@ -284,7 +286,7 @@ fun HomeScreen(
                                                 scaleY = tileScale
                                             }
                                             .clip(RoundedCornerShape(24.dp))
-                                            .background(Surf)
+                                            .background(androidx.compose.ui.graphics.lerp(Surf, accent, .08f))
                                             .clickable(
                                                 interactionSource = tileInteraction,
                                                 indication = androidx.compose.foundation.LocalIndication.current,
@@ -292,14 +294,8 @@ fun HomeScreen(
                                             .padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        ExpressiveIconBadge(
-                                            icon = icon,
-                                            polygon = categoryPolygons[catMeta.indexOfFirst { it.first == label }.coerceAtLeast(0) % categoryPolygons.size],
-                                            container = accent,
-                                            pressed = tilePressed,
-                                            size = 48.dp,
-                                            iconSize = 24.dp,
-                                        )
+                                        FileArtwork(label, categoryPolygons[catMeta.indexOfFirst { it.first == label }],
+                                            accent, tilePressed, 56.dp)
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             FluxText(label, size = 14, weight = FontWeight.Bold)
                                             FluxText(

@@ -588,7 +588,7 @@ private fun ExpressiveSettingsSection() {
     val options = listOf(
         ExpressiveOption("Expressive motion", "Springy, physics-based animations", { FileRepo.m3eMotion }, { FileRepo.m3eMotion = it }),
         ExpressiveOption("Emphasized type", "Bolder headings and labels", { FileRepo.m3eType }, { FileRepo.m3eType = it }),
-        ExpressiveOption("Expressive navigation bar", "Official MD3E bottom bar", { FileRepo.m3eNavBar }, { FileRepo.m3eNavBar = it }),
+        ExpressiveOption("Expressive navigation bar", "Slide the indicator as you swipe between tabs", { FileRepo.m3eNavBar }, { FileRepo.m3eNavBar = it }),
         ExpressiveOption("Side rail on wide screens", "Tablets, foldables and landscape", { FileRepo.m3eNavRail }, { FileRepo.m3eNavRail = it }),
         ExpressiveOption("FAB menu", "Morphing + button with a menu", { FileRepo.m3eFabMenu }, { FileRepo.m3eFabMenu = it }),
         ExpressiveOption("Multi-select toolbar", "Long-press files in Browse to select", { FileRepo.m3eSelection }, { FileRepo.m3eSelection = it }),
