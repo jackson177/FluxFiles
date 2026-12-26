@@ -177,7 +177,7 @@ fun HomeScreen(
                     cards = FileRepo.collections.toList(),
                     selectedIndex = selectedCard,
                     onSelect = { selectedCard = it },
-                    onOpen = { card -> onOpenCollectionPath(card.path) },
+                    onOpen = { card -> if (hasPermission) onOpenCategory(card.category) else onRequestPermission() },
                 )
             }
             item(key = "storage") {
@@ -221,7 +221,7 @@ fun HomeScreen(
                 val shortcuts = buildList {
                     add(Triple("Downloads", Icons.Rounded.Download, "cat:Downloads"))
                     add(Triple("DCIM", Icons.Rounded.PhotoLibrary, "cat:DCIM"))
-                    add(Triple("Documents", Icons.Rounded.Description, "cat:Documents"))
+                    add(Triple("Documents", Icons.Rounded.Description, "cat:Docs"))
                     add(Triple("Large", Icons.Rounded.Storage, "cat:Large"))
                     add(Triple("Duplicates", Icons.Rounded.FileCopy, "cat:Duplicates"))
                     add(Triple("Ask AI", Icons.Rounded.AutoAwesome, "ai:organize"))

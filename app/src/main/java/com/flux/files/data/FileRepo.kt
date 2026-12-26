@@ -75,7 +75,10 @@ object FileRepo {
     // Stateful lists
     val starredPaths = mutableStateListOf<String>()
     val binItems = mutableStateListOf<BinItem>()
-    val recentFiles = mutableStateListOf<FileItem>()
+    internal var index by mutableStateOf(StorageIndex())
+        private set
+    val recentFiles get() = index.recent
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
     val collections = mutableStateListOf<CollectionCard>()
 
     var storageStats by mutableStateOf(StorageStats(0L, 1L))
@@ -213,106 +216,60 @@ object FileRepo {
         }
     }
 
-    fun refreshHome(ctx: Context) {
-        refreshStorage()
-        if (!hasStoragePermission(ctx)) {
-            recentFiles.clear()
-            collections.clear()
-            buildFallbackCollections()
-            return
-        }
-        val candidates = listOf(
-            Triple("Camera", File(rootDir, "DCIM/Camera"), FileKind.IMAGE to (0xFF27402CL to 0xFFB5E892L)),
-            Triple("Downloads", File(rootDir, "Download"), FileKind.DOC to (0xFF453D28L to 0xFFFFD580L)),
-            Triple("Screenshots", File(rootDir, "Pictures/Screenshots"), FileKind.IMAGE to (0xFF253046L to 0xFFB7D0FAL)),
-            Triple("Movies", File(rootDir, "Movies"), FileKind.VIDEO to (0xFF4A2F38L to 0xFFFFB3C6L)),
-            Triple("Documents", File(rootDir, "Documents"), FileKind.PDF to (0xFF3A3148L to 0xFFD9C2FFL)),
-        )
-        val builtCollections = mutableListOf<CollectionCard>()
-        val gathered = mutableListOf<File>()
-
-        for ((title, dir, meta) in candidates) {
-            if (!dir.exists() || !dir.isDirectory) continue
-            val children = dir.listFiles()?.filter { showHidden || !it.name.startsWith(".") } ?: emptyList()
-            val filesOnly = children.filter { it.isFile }
-            gathered.addAll(filesOnly.sortedByDescending { it.lastModified() }.take(30))
-            val preview = filesOnly
-                .filter { classify(it) == FileKind.IMAGE }
-                .maxByOrNull { it.lastModified() }
-                ?.absolutePath
-            val count = children.size
-            val totalSize = filesOnly.sumOf { it.length() }
-            val sub = if (count == 0) "Empty folder" else "$count items · ${formatSize(totalSize)}"
-            builtCollections.add(
-                CollectionCard(
-                    title = title,
-                    subtitle = sub,
-                    path = dir.absolutePath,
-                    kind = meta.first,
-                    containerColor = meta.second.first,
-                    accentColor = meta.second.second,
-                    previewPath = preview,
-                )
-            )
-        }
-        // Also scan top-level Pictures / Music if few files found
-        for (extra in listOf("Pictures", "Music")) {
-            val d = File(rootDir, extra)
-            if (d.exists() && d.isDirectory) {
-                d.listFiles()?.filter { it.isFile && (showHidden || !it.name.startsWith(".")) }
-                    ?.sortedByDescending { it.lastModified() }
-                    ?.take(20)
-                    ?.let { gathered.addAll(it) }
+    private fun sharedRoots(ctx: Context): List<File> = buildList {
+        add(rootDir)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val manager = ctx.getSystemService(android.os.storage.StorageManager::class.java)
+            manager?.storageVolumes?.forEach { volume ->
+                if (volume.state == Environment.MEDIA_MOUNTED || volume.state == Environment.MEDIA_MOUNTED_READ_ONLY)
+                    volume.directory?.let { add(it) }
             }
-        }
-        val items = gathered
-            .distinctBy { it.absolutePath }
-            .sortedByDescending { it.lastModified() }
-            .take(40)
-            .map { toFileItem(it) }
-
-        recentFiles.clear()
-        recentFiles.addAll(items)
-        val counts = mutableMapOf<String, Pair<Int, Long>>()
-        fun bump(key: String, size: Long) {
-            val prev = counts[key] ?: (0 to 0L)
-            counts[key] = (prev.first + 1) to (prev.second + size)
-        }
-        val scanDirs = listOf("DCIM/Camera", "Pictures", "Pictures/Screenshots", "Download", "Movies", "Documents", "Music")
-        for (rel in scanDirs) {
-            val d = File(rootDir, rel)
-            if (!d.exists() || !d.isDirectory) continue
-            d.listFiles()?.forEach { f ->
-                if (f.isFile && (showHidden || !f.name.startsWith("."))) {
-                    when (classify(f)) {
-                        FileKind.IMAGE -> bump("Images", f.length())
-                        FileKind.VIDEO -> bump("Videos", f.length())
-                        FileKind.AUDIO -> bump("Audio", f.length())
-                        FileKind.PDF, FileKind.DOC, FileKind.CODE -> bump("Docs", f.length())
-                        FileKind.ARCHIVE -> bump("Archives", f.length())
-                        FileKind.APK -> bump("APKs", f.length())
-                        else -> {}
-                    }
-                }
-            }
-        }
-        categoryCounts = counts
-        collections.clear()
-        if (builtCollections.isNotEmpty()) {
-            collections.addAll(builtCollections)
         } else {
-            buildFallbackCollections()
+            ctx.getExternalFilesDirs(null).filterNotNull().forEach { dir ->
+                val androidDir = dir.parentFile?.parentFile?.parentFile
+                if (androidDir?.name == "Android") androidDir.parentFile?.let { add(it) }
+            }
         }
-    }
+    }.distinct()
 
-    private fun buildFallbackCollections() {
-        collections.addAll(
-            listOf(
-                CollectionCard("Camera", "Photos & captures", File(rootDir, "DCIM/Camera").absolutePath, FileKind.IMAGE, 0xFF27402CL, 0xFFB5E892L),
-                CollectionCard("Downloads", "Saved files & docs", File(rootDir, "Download").absolutePath, FileKind.DOC, 0xFF453D28L, 0xFFFFD580L),
-                CollectionCard("Videos", "Clips & recordings", File(rootDir, "Movies").absolutePath, FileKind.VIDEO, 0xFF4A2F38L, 0xFFFFB3C6L),
-            )
+    fun refreshHome(ctx: Context) {
+        val token = generation.incrementAndGet()
+        refreshStorage()
+        val allowed = hasStoragePermission(ctx)
+        val hidden = showHidden
+        val snapshot = if (allowed) StorageIndex.scan(sharedRoots(ctx), hidden) {
+            token != generation.get()
+        } else StorageIndex()
+        if (token != generation.get() || hidden != showHidden) return
+        val readable = allowed && hasStoragePermission(ctx)
+        val current = if (readable) snapshot else StorageIndex()
+        fun card(key: String, title: String, kind: FileKind, bg: Long, accent: Long): CollectionCard {
+            val (count, bytes) = current.totals[key] ?: (0 to 0L)
+            val caption = when {
+                !readable -> "Allow storage access"
+                count == 0 -> "No files"
+                count == 1 -> "1 file · "+formatSize(bytes)
+                else -> "$count files · "+formatSize(bytes)
+            }
+            val preview = current.groups[key]?.asSequence()?.filter { it.kind == FileKind.IMAGE }
+                ?.maxByOrNull { it.lastModified }?.path
+            return CollectionCard(title, caption, key, kind, bg, accent, preview)
+        }
+        val cards = listOf(
+            card("Images", "Photos", FileKind.IMAGE, 0xFF27402CL, 0xFFB5E892L),
+            card("Downloads", "Downloads", FileKind.DOC, 0xFF453D28L, 0xFFFFD580L),
+            card("Screenshots", "Screenshots", FileKind.IMAGE, 0xFF253046L, 0xFFB7D0FAL),
+            card("Videos", "Videos", FileKind.VIDEO, 0xFF4A2F38L, 0xFFFFB3C6L),
+            card("Docs", "Documents", FileKind.PDF, 0xFF3A3148L, 0xFFD9C2FFL),
         )
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+            if (token == generation.get()) {
+                index = current
+                categoryCounts = current.totals.filterKeys { it in StorageIndex.categories }
+                collections.clear()
+                collections.addAll(cards)
+            }
+        }
     }
 
     fun listDirectory(dir: File): List<FileItem> {
@@ -353,17 +310,7 @@ object FileRepo {
 
     fun classify(f: File): FileKind {
         if (f.isDirectory) return FileKind.FOLDER
-        return when (f.extension.lowercase(Locale.ROOT)) {
-            "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif" -> FileKind.IMAGE
-            "mp4", "mkv", "webm", "mov", "avi", "3gp", "m4v" -> FileKind.VIDEO
-            "mp3", "m4a", "wav", "ogg", "flac", "aac", "opus" -> FileKind.AUDIO
-            "pdf" -> FileKind.PDF
-            "doc", "docx", "txt", "md", "rtf", "xls", "xlsx", "csv", "ppt", "pptx", "json", "xml" -> FileKind.DOC
-            "zip", "rar", "7z", "tar", "gz", "bz2" -> FileKind.ARCHIVE
-            "apk", "apks", "xapk" -> FileKind.APK
-            "kt", "java", "py", "js", "ts", "html", "css", "c", "cpp", "rs", "go", "sh" -> FileKind.CODE
-            else -> FileKind.OTHER
-        }
+        return fileType(f.extension.lowercase(Locale.ROOT))
     }
 
     fun matchesCategory(item: FileItem, category: FilterCategory): Boolean = when (category) {
@@ -713,55 +660,6 @@ object FileRepo {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Path", path))
         Toast.makeText(ctx, "Path copied", Toast.LENGTH_SHORT).show()
-    }
-
-    // ---- Full-device recursive scan for native Category views
-    fun scanAllByType(typeKey: String): List<FileItem> {
-        val result = mutableListOf<File>()
-        val targetRoot = when (typeKey) {
-            "Downloads" -> File(rootDir, "Download")
-            "DCIM" -> File(rootDir, "DCIM")
-            "Documents" -> File(rootDir, "Documents")
-            else -> rootDir
-        }
-        val stack = ArrayDeque<File>()
-        stack.add(targetRoot)
-        val skipNames = setOf("Android", ".thumbnails", ".trashed", "lost+found")
-        while (stack.isNotEmpty() && result.size < 4000) {
-            val dir = stack.removeLast()
-            val list = try { dir.listFiles() } catch (_: Exception) { null } ?: continue
-            for (f in list) {
-                val n = f.name
-                if (!showHidden && n.startsWith(".")) continue
-                if (f.isDirectory) {
-                    if (n in skipNames && typeKey !in setOf("Downloads", "DCIM", "Documents")) continue
-                    stack.add(f)
-                } else {
-                    val match = when (typeKey) {
-                        "Images" -> classify(f) == FileKind.IMAGE
-                        "Videos" -> classify(f) == FileKind.VIDEO
-                        "Audio" -> classify(f) == FileKind.AUDIO
-                        "Docs" -> classify(f) in setOf(FileKind.PDF, FileKind.DOC, FileKind.CODE)
-                        "Archives" -> classify(f) == FileKind.ARCHIVE
-                        "APKs" -> classify(f) == FileKind.APK
-                        "Large" -> f.length() >= 50L * 1024L * 1024L
-                        "Downloads", "DCIM", "Documents" -> true
-                        else -> true
-                    }
-                    if (match) result.add(f)
-                }
-            }
-        }
-        val items = result.map { toFileItem(it) }
-        return when (typeKey) {
-            "Large" -> items.sortedByDescending { it.size }
-            else -> when (sortOrder) {
-                SortOrder.NAME -> items.sortedBy { it.name.lowercase(Locale.ROOT) }
-                SortOrder.SIZE -> items.sortedByDescending { it.size }
-                SortOrder.TYPE -> items.sortedBy { it.extension }
-                SortOrder.DATE -> items.sortedByDescending { it.lastModified }
-            }
-        }
     }
 
     fun findDuplicates(): List<List<FileItem>> {

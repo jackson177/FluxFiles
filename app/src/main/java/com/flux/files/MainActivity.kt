@@ -162,7 +162,7 @@ private fun FluxFilesRoot(resumeTick: Int) {
         }
     }
 
-    LaunchedEffect(resumeTick) {
+    LaunchedEffect(resumeTick, FileRepo.showHidden) {
         hasPermission = FileRepo.hasStoragePermission(ctx)
         if (FileRepo.rootEnabled && !FileRepo.rootGranted) {
             FileRepo.rootGranted = withContext(Dispatchers.IO) { RootOps.checkRoot() }

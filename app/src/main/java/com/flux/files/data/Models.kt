@@ -56,7 +56,7 @@ data class BinItem(
 data class CollectionCard(
     val title: String,
     val subtitle: String,
-    val path: String,
+    val category: String,
     val kind: FileKind,
     val containerColor: Long,
     val accentColor: Long,

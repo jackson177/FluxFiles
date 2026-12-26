@@ -89,16 +89,19 @@ fun CategoryFilesScreen(
     var dupGroups by remember { mutableStateOf<List<List<FileItem>>>(emptyList()) }
 
     val isDuplicates = typeKey == "Duplicates"
-    val isMediaGridCapable = typeKey in setOf("Images", "Videos", "DCIM")
+    val isMediaGridCapable = typeKey in setOf("Images", "Videos", "DCIM", "Screenshots")
 
     BackHandler(onBack = onClose)
 
-    LaunchedEffect(typeKey, FileRepo.dataVersion, FileRepo.sortOrder, FileRepo.showHidden) {
+    val index = FileRepo.index
+    val order = FileRepo.sortOrder
+    val ascending = FileRepo.sortAscending
+    LaunchedEffect(typeKey, FileRepo.dataVersion, order, ascending, index) {
         loading = true
         if (isDuplicates) {
             dupGroups = withContext(Dispatchers.IO) { FileRepo.findDuplicates() }
         } else {
-            allItems = withContext(Dispatchers.IO) { FileRepo.scanAllByType(typeKey) }
+            allItems = withContext(Dispatchers.IO) { index.results(typeKey, order, ascending) }
         }
         loading = false
     }

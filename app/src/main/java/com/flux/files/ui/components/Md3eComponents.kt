@@ -468,7 +468,7 @@ fun HeroCarousel(
                 cards.forEachIndexed { i, card ->
                     val distance = i - position
                     val width = cardWidth(full.value, distance, i == last).dp
-                    if (width > 0.dp) key(card.path) {
+                    if (width > 0.dp) key(card.category) {
                         val visibility = (1f - kotlin.math.abs(distance) * 1.35f).coerceIn(0f, 1f)
                         val end = if (i == last) 0.dp else gap * (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
                         CollectionCardView(card, i, Modifier.width(width).fillMaxHeight().padding(end = end),

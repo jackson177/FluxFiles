@@ -47,8 +47,8 @@ internal fun FileArtwork(name: String, polygon: RoundedPolygon, accent: Color,
                     drawLine(c, Offset(x,y), Offset(u,v), w, StrokeCap.Round)
                 fun mark(key: String, c: Color) = drawPath(shapes.getValue(key), c)
                 when(name) {
-                    "Camera" -> {
-                        mark(name,dark)
+                    "Camera", "Photos" -> {
+                        mark("Camera",dark)
                         drawCircle(accent,11f,Offset(24f,26f))
                         drawCircle(mid,7f,Offset(24f,26f))
                         drawCircle(light,2.8f,Offset(26f,23f))
