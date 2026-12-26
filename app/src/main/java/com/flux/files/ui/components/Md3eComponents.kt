@@ -8,6 +8,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.launch
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
@@ -535,6 +537,7 @@ private fun CollectionCardView(
                 scaleY = cardScale
             }
             .clip(RoundedCornerShape(corner))
+            .semantics { if (contentAlpha == 0f) contentDescription = card.title }
             .background(
                 Brush.linearGradient(
                     colors = listOf(Color(card.containerColor), Color(0xFF14161A)),
@@ -551,7 +554,7 @@ private fun CollectionCardView(
                 bitmap = thumb.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxHeight().wrapContentWidth(Alignment.Center, unbounded = true).width(contentWidth),
+                modifier = Modifier.fillMaxHeight().wrapContentWidth(Alignment.CenterHorizontally, unbounded = true).width(contentWidth),
             )
             Box(
                 modifier = Modifier
@@ -567,23 +570,30 @@ private fun CollectionCardView(
                     ),
             )
         }
+        if (thumb == null) {
+            // A quiet oversized echo keeps empty folders visually distinct.
+            Box(Modifier.align(Alignment.TopEnd).offset(x = 24.dp, y = (-43).dp)
+                .size(170.dp).clip(CircleShape).background(accent.copy(alpha = .09f)))
+        }
+        val artSize = (40f + 36f * contentAlpha).dp
+        FileArtwork(card.title, heroPolygons[index % heroPolygons.size], accent, cardPressed, artSize,
+            Modifier.align(Alignment.TopEnd)
+                .padding(top = (70f - 55f * contentAlpha).dp, end = (10f + 7f * contentAlpha).dp)
+                .graphicsLayer { rotationZ = (1f - contentAlpha) * 16f })
         if (contentAlpha > 0f) {
-            FileArtwork(card.title, heroPolygons[index % heroPolygons.size], accent, cardPressed, 76.dp,
-                Modifier.align(Alignment.TopEnd).padding(top = 15.dp, end = 17.dp)
-                    .graphicsLayer { alpha = contentAlpha; rotationZ = (1f - contentAlpha) * 22f })
             Icon(Icons.Rounded.ArrowForward, null,
                 Modifier.padding(16.dp).size(36.dp).alpha(contentAlpha).clip(CircleShape)
                     .background(Color(0x990C1017)).padding(7.dp).rotate(-45f), tint = accent)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .wrapContentWidth(Alignment.Start, unbounded = true).width(contentWidth)
-                .padding(start = 18.dp, bottom = 18.dp, end = 16.dp)
-                .alpha(contentAlpha),
-        ) {
-            FluxText(card.title, size = 24, color = Color.White, weight = FontWeight.ExtraBold)
-            FluxText(card.subtitle, size = 13, color = accent, weight = FontWeight.Bold)
-        }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .wrapContentWidth(Alignment.Start, unbounded = true).width(contentWidth)
+                    .padding(start = 18.dp, bottom = 18.dp, end = 16.dp)
+                    .alpha(contentAlpha),
+            ) {
+                FluxText(card.title, size = 24, color = Color.White, weight = FontWeight.ExtraBold)
+                FluxText(card.subtitle, size = 13, color = accent, weight = FontWeight.Bold)
+            }
         }
     }
 }
