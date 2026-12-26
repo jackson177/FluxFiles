@@ -22,18 +22,6 @@ class FilesUiTest {
         ui.waitForIdle()
     }
 
-    private fun frame(label: String) {
-        val bitmap = ui.runOnIdle {
-            val view = ui.activity.window.decorView
-            android.graphics.Bitmap.createBitmap(view.width,view.height,android.graphics.Bitmap.Config.ARGB_8888).also {
-                view.draw(android.graphics.Canvas(it))
-            }
-        }
-        val stream = java.io.ByteArrayOutputStream()
-        android.graphics.Bitmap.createScaledBitmap(bitmap, 392,860,true).compress(android.graphics.Bitmap.CompressFormat.JPEG,91,stream)
-        android.util.Base64.encodeToString(stream.toByteArray(),2).chunked(2900).forEach { println("frame-$label $it") }
-    }
-
     @Test fun openNestedDocumentFromHome() {
         settle()
         org.robolectric.Shadows.shadowOf(ui.activity.application).grantPermissions(android.Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -47,14 +35,11 @@ class FilesUiTest {
         ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         ui.waitUntil(15000) { FileRepo.categoryCounts["Docs"]?.first == 3 }
         settle()
-        frame("home")
         ui.onNodeWithText("Photos").assertIsDisplayed().performTouchInput { swipeLeft() }
         settle()
         ui.onAllNodesWithText("Downloads").onFirst().assertIsDisplayed()
-        frame("downloads")
         ui.onAllNodesWithText("Documents").onLast().performClick()
         settle()
         ui.onNodeWithText("Itinerary.pdf").assertExists()
-        frame("docs")
     }
 }
